@@ -10,6 +10,7 @@ return {
 			})
 
 			vim.api.nvim_create_autocmd("FileType", {
+				group = vim.api.nvim_create_augroup("user_treesitter", { clear = true }),
 				callback = function()
 					pcall(vim.treesitter.start)
 					if vim.bo.filetype ~= "" then
@@ -41,7 +42,10 @@ return {
 				vim.api.nvim_set_hl(0, "TreesitterContext", { bg = "#303035" })
 				vim.api.nvim_set_hl(0, "TreesitterContextLineNumber", { fg = "#a6a6a6", bg = "#303035" })
 			end
-			vim.api.nvim_create_autocmd("ColorScheme", { callback = highlight_context })
+			vim.api.nvim_create_autocmd("ColorScheme", {
+				group = vim.api.nvim_create_augroup("user_treesitter_context", { clear = true }),
+				callback = highlight_context,
+			})
 			highlight_context()
 		end,
 	},

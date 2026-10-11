@@ -35,7 +35,7 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 -- Close helper windows with 'q'
 vim.api.nvim_create_autocmd("FileType", {
 	group = augroup("close_with_q"),
-	pattern = { "help", "lspinfo", "qf", "notify", "checkhealth", "man", "gitsigns-blame" },
+	pattern = { "help", "lspinfo", "qf", "notify", "checkhealth", "gitsigns-blame" },
 	callback = function(event)
 		vim.bo[event.buf].buflisted = false
 		vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = event.buf, silent = true })
@@ -83,7 +83,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 	group = augroup("lsp_attach"),
 	callback = function(args)
 		local client = vim.lsp.get_client_by_id(args.data.client_id)
-		-- auto-enable unless the user toggled hints off (<leader>ph sets the flag)
 		if client and client:supports_method("textDocument/inlayHint") and not vim.g.disable_inlay_hints then
 			pcall(vim.lsp.inlay_hint.enable, true, { bufnr = args.buf })
 		end
@@ -94,15 +93,8 @@ vim.api.nvim_create_autocmd("LspAttach", {
 		end
 
 		map("n", "gy", vim.lsp.buf.type_definition, "Goto Type Definition")
-		map("n", "K", function()
-			vim.lsp.buf.hover({ border = "rounded" })
-		end, "Hover")
-		map("n", "gK", function()
-			vim.lsp.buf.signature_help({ border = "rounded" })
-		end, "Signature Help")
-		map("i", "<c-k>", function()
-			vim.lsp.buf.signature_help({ border = "rounded" })
-		end, "Signature Help")
-		map({ "n", "v" }, "<leader>c", vim.lsp.buf.code_action, "Code Action")
+		map("n", "gK", vim.lsp.buf.signature_help, "Signature Help")
+		map("i", "<c-k>", vim.lsp.buf.signature_help, "Signature Help")
+		map({ "n", "x" }, "<leader>c", vim.lsp.buf.code_action, "Code Action")
 	end,
 })

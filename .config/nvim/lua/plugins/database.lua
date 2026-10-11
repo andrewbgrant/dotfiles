@@ -11,10 +11,6 @@ return {
 			completion = false,
 			connections_path = vim.fn.expand("~/.dbenv/connections.json"),
 			discovery = false,
-			keymaps = {
-				er_diagram = false,
-				tab_4 = false,
-			},
 			picker = "snacks",
 		},
 		config = function(_, opts)

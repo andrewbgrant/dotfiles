@@ -42,6 +42,7 @@ return {
 		cmd = "CodeDiff",
 		init = function()
 			vim.api.nvim_create_autocmd("User", {
+				group = vim.api.nvim_create_augroup("user_codediff", { clear = true }),
 				pattern = "CodeDiffOpen",
 				callback = function()
 					for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
