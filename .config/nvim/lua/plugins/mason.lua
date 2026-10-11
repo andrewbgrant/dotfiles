@@ -3,7 +3,6 @@ local tools = {
 	"gopls",
 	"html-lsp",
 	"json-lsp",
-	"lemminx",
 	"lua-language-server",
 	"marksman",
 	"oxfmt",
