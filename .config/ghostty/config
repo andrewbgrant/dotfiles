@@ -56,5 +56,5 @@ macos-titlebar-style = tabs
 macos-titlebar-proxy-icon = hidden
 title = ghostty 
 macos-icon= blueprint
-auto-update-channel = tip
+auto-update-channel = stable
 
