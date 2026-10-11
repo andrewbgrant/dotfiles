@@ -1,9 +1,3 @@
--- Provider vars that actually exist in neovim; the others (go/php/julia/etc)
--- in the old block were no-ops. python3 stays enabled via python3_host_prog
--- (see config/init.lua); ruby is uninstalled.
-vim.g.loaded_perl_provider = 0
-vim.g.loaded_ruby_provider = 0
-
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 

@@ -12,7 +12,6 @@ return {
 		},
 	},
 	config = function()
-		vim.env.PATH = vim.fn.stdpath("data") .. "/mason/bin:" .. vim.fn.expand("~/go/bin") .. ":" .. vim.env.PATH
 		require("conform").setup({
 			format_on_save = {
 				timeout_ms = 500,
