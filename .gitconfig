@@ -1,7 +1,7 @@
 [credential]
 	helper = osxkeychain
 [user]
-	name = Andrew
+	name = andrewbgrant
 	email = andrewbg8@gmail.com
 [http]
 	postBuffer = 524288000
@@ -21,3 +21,5 @@
 
 [merge]
     conflictStyle = zdiff3
+[pull]
+	rebase = true

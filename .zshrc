@@ -13,9 +13,6 @@ setopt HIST_IGNORE_SPACE     # Don't record commands starting with space
 setopt SHARE_HISTORY         # Share history between sessions
 setopt HIST_VERIFY           # Show command before executing from history
 
-
-
-
 # Language & Toolchain Paths
 # Add node to PATH directly (fast, no nvm load; zsh-native, no subprocesses)
 export NVM_DIR="$HOME/.nvm"
@@ -36,7 +33,6 @@ nvm() {
   nvm "$@"
 }
 
-
 # bun 
 export PATH="/Users/andrewgrant/.bun/bin:$PATH"
 [ -s "/Users/andrewgrant/.bun/_bun" ] && source "/Users/andrewgrant/.bun/_bun"
@@ -52,9 +48,6 @@ uv() {
 if [ -d "$HOME/.uv_global" ]; then
     source $HOME/.uv_global/bin/activate
 fi
-
-
-
 
 #####################################################################
 # Prompt and Appearance
@@ -100,6 +93,8 @@ alias ipy='ipython'
 alias lg='lazygit'
 alias venv='source venv/bin/activate 2>/dev/null || source .venv/bin/activate'
 
+alias gl="git log --oneline"
+
 # Directory navigation
 alias ..='cd ..'
 alias ...='cd ../..'
@@ -111,7 +106,6 @@ c() {
 
 # Project tools
 source ~/dotfiles/scripts/tmuxp.sh
-
 
 # oMLX: CLI shim path begin
 case ":$PATH:" in
