@@ -50,38 +50,6 @@ return {
 	},
 
 	{
-		"stevearc/aerial.nvim",
-		opts = {
-			attach_mode = "global",
-			show_guides = true,
-			layout = {
-				default_direction = "prefer_left",
-				placement = "window",
-				resize_to_content = false,
-				min_width = 25,
-				max_width = 25,
-			},
-			guides = {
-				mid_item = " ├─",
-				last_item = " └─",
-				nested_top = " │ ",
-				whitespace = "   ",
-			},
-			close_automatic_events = {
-				"unfocus",
-				"switch_buffer",
-			},
-			open_automatic = function()
-				local aerial = require("aerial")
-				return vim.api.nvim_win_get_width(0) > 80 and not aerial.was_closed()
-			end,
-		},
-		keys = {
-			{ "<leader>pa", "<cmd>AerialToggle<cr>", desc = "Aerial (Symbols)" },
-		},
-	},
-
-	{
 		"echasnovski/mini.cursorword",
 		version = "*",
 		event = "VeryLazy",
