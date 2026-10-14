@@ -8,7 +8,7 @@ return {
 	{
 		"echasnovski/mini.surround",
 		version = "*",
-		event = "BufReadPost",
+		event = "VeryLazy",
 		opts = {
 			mappings = {
 				add = "sa",

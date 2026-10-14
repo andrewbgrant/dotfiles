@@ -1,14 +1,14 @@
 return {
 	{
 		"folke/todo-comments.nvim",
-		event = "BufReadPost",
+		event = "VeryLazy",
 		dependencies = { "nvim-lua/plenary.nvim" },
 		opts = {},
 	},
 
 	{
 		"echasnovski/mini.hipatterns",
-		event = "BufReadPost",
+		event = "VeryLazy",
 		opts = function()
 			local hi = require("mini.hipatterns")
 			return {
@@ -84,7 +84,7 @@ return {
 	{
 		"echasnovski/mini.cursorword",
 		version = "*",
-		event = "BufReadPost",
+		event = "VeryLazy",
 		opts = {},
 	},
 
