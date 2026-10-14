@@ -5,6 +5,11 @@ fi
 
 bindkey -e
 
+# Autocomplete
+zstyle ':autocomplete:*' min-input 3
+zstyle ':autocomplete:*' delay 0.2
+source /opt/homebrew/opt/zsh-autocomplete/share/zsh-autocomplete/zsh-autocomplete.plugin.zsh
+
 # History
 HISTSIZE=5000
 SAVEHIST=5000
