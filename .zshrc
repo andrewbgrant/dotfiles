@@ -9,6 +9,7 @@ bindkey -e
 zstyle ':autocomplete:*' min-input 3
 zstyle ':autocomplete:*' delay 0.2
 source /opt/homebrew/opt/zsh-autocomplete/share/zsh-autocomplete/zsh-autocomplete.plugin.zsh
+source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 
 # History
 HISTSIZE=5000
