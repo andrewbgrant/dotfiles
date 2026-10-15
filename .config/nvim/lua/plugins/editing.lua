@@ -23,6 +23,56 @@ return {
 	},
 
 	{
+		"echasnovski/mini.hipatterns",
+		event = "VeryLazy",
+		opts = function()
+			local hi = require("mini.hipatterns")
+			return {
+				tailwind = {
+					enabled = true,
+					ft = {
+						"astro",
+						"css",
+						"heex",
+						"html",
+						"html-eex",
+						"javascript",
+						"javascriptreact",
+						"rust",
+						"svelte",
+						"typescript",
+						"typescriptreact",
+						"vue",
+					},
+					style = "full",
+				},
+				highlighters = {
+					hex_color = hi.gen_highlighter.hex_color({ priority = 2000 }),
+					shorthand = {
+						pattern = "()#%x%x%x()%f[^%x%w]",
+						group = function(_, _, data)
+							---@type string
+							local match = data.full_match
+							local r, g, b = match:sub(2, 2), match:sub(3, 3), match:sub(4, 4)
+							local hex_color = "#" .. r .. r .. g .. g .. b .. b
+
+							return MiniHipatterns.compute_hex_color_group(hex_color, "bg")
+						end,
+						extmark_opts = { priority = 2000 },
+					},
+				},
+			}
+		end,
+	},
+
+	{
+		"echasnovski/mini.cursorword",
+		version = "*",
+		event = "VeryLazy",
+		opts = {},
+	},
+
+	{
 		"echasnovski/mini.ai",
 		event = "VeryLazy",
 		-- Supplies function, class, and block queries for Mini.ai's text objects.
@@ -60,32 +110,42 @@ return {
 		"folke/flash.nvim",
 		event = "VeryLazy",
 		opts = {},
-        -- stylua: ignore
-        keys = {
-            { "s", mode = { "n", "x", "o" }, function() require("flash").jump() end,              desc = "Flash" },
-            { "S", mode = { "n", "o", "x" }, function() require("flash").treesitter() end,        desc = "Flash Treesitter" },
-            { "r", mode = "o",               function() require("flash").remote() end,            desc = "Remote Flash" },
-            { "R", mode = { "o", "x" },      function() require("flash").treesitter_search() end, desc = "Treesitter Search" },
-        },
+		keys = {
+			{
+				"s",
+				mode = { "n", "x", "o" },
+				function()
+					require("flash").jump()
+				end,
+				desc = "Flash",
+			},
+		},
 	},
 
 	{
 		"folke/ts-comments.nvim",
 		opts = {},
 		event = "VeryLazy",
-		enabled = vim.fn.has("nvim-0.10.0") == 1,
+	},
+
+	{
+		"folke/todo-comments.nvim",
+		event = "VeryLazy",
+		dependencies = { "nvim-lua/plenary.nvim" },
+		opts = {},
 	},
 
 	{
 		"folke/which-key.nvim",
 		event = "VeryLazy",
 		opts = {
-			delay = 300,
+			preset = "helix",
+			delay = 500,
 			icons = { mappings = false },
 			spec = {
-				{ "<leader>d", group = "Debug" },
 				{ "<leader>f", group = "Find" },
-				{ "<leader>g", group = "Git" },
+				{ "<leader>g", group = "Git", mode = { "n", "x" } },
+				{ "<leader>l", group = "Lazygit" },
 				{ "<leader>p", group = "Preferences" },
 				{ "<leader>w", group = "Window" },
 			},
@@ -96,8 +156,51 @@ return {
 				function()
 					require("which-key").show({ global = false })
 				end,
-				desc = "Buffer Keymaps",
+				desc = "Buffer Local Keymaps",
 			},
 		},
+	},
+
+	{
+		"MeanderingProgrammer/render-markdown.nvim",
+		ft = { "markdown", "codecompanion" },
+		dependencies = { "nvim-treesitter/nvim-treesitter", "echasnovski/mini.icons" },
+		opts = {
+			completions = { blink = { enabled = true } },
+			code = { width = "block" },
+			overrides = {
+				buftype = {
+					nofile = {
+						code = { disable_background = true },
+					},
+				},
+			},
+			heading = {
+				width = "block",
+				backgrounds = {
+					"NONE",
+					"NONE",
+					"NONE",
+					"NONE",
+					"NONE",
+					"NONE",
+				},
+			},
+			latex = {
+				enabled = true,
+				converter = "latex2text",
+				highlight = "RenderMarkdownMath",
+			},
+		},
+	},
+
+	{
+		"christoomey/vim-tmux-navigator",
+		event = "VimEnter",
+	},
+	{
+		"rmagatti/auto-session",
+		lazy = false,
+		opts = {},
 	},
 }
