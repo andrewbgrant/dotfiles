@@ -16,9 +16,6 @@ return {
 		pyrefly = {
 			typeCheckingMode = "default",
 			diagnosticMode = "openFilesOnly",
-			extraSearchPaths = {
-				"/Users/andrewgrant/Library/CloudStorage/OneDrive-SharedLibraries-Crossroads/CG Team Site - Documents/4. Operations/crpy/config",
-			},
 		},
 		analysis = {
 			inlayHints = {
