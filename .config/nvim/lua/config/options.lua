@@ -22,6 +22,7 @@ opt.splitright = true
 opt.swapfile = false
 opt.undofile = true
 opt.updatetime = 200
+opt.timeoutlen = 300
 opt.wrap = false
 opt.smoothscroll = true
 opt.grepprg = "rg --vimgrep"
