@@ -1,5 +1,28 @@
 return {
 	{
+		"nvim-mini/mini.move",
+		event = "VeryLazy",
+		opts = {
+			mappings = {
+				left = "H",
+				down = "J",
+				up = "K",
+				right = "L",
+				line_left = "",
+				line_down = "",
+				line_up = "",
+				line_right = "",
+			},
+		},
+	},
+
+	{
+		"nvim-mini/mini.align",
+		event = "VeryLazy",
+		opts = {},
+	},
+
+	{
 		"echasnovski/mini.pairs",
 		event = "InsertEnter",
 		opts = {},
@@ -123,7 +146,7 @@ return {
 	},
 
 	{
-		"folke/ts-comments.nvim",
+		"nvim-mini/mini.comment",
 		opts = {},
 		event = "VeryLazy",
 	},
