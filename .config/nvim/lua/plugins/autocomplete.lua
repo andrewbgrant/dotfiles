@@ -6,6 +6,16 @@ return {
 		require("blink.cmp").setup(opts)
 	end,
 	opts = {
+		cmdline = {
+			keymap = {
+				["<Tab>"] = { "show", "select_next", "fallback" },
+			},
+			completion = {
+				list = { selection = { preselect = false, auto_insert = false } },
+				menu = { auto_show = false },
+				ghost_text = { enabled = false },
+			},
+		},
 		keymap = {
 			preset = "default",
 			["<C-y>"] = false,
