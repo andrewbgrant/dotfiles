@@ -95,7 +95,6 @@ alias vim='nvim'
 alias cls="printf '\033[2J\033[3J\033[H'"
 alias l='eza'
 alias ls='eza -lha --group-directories-first --icons'
-alias ipy='ipython'
 alias lg='lazygit'
 alias venv='source venv/bin/activate 2>/dev/null || source .venv/bin/activate'
 
