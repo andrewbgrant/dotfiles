@@ -109,9 +109,6 @@ c() {
   clang "$1" -o /tmp/c-run && /tmp/c-run
 }
 
-# Project tools
-source ~/dotfiles/scripts/tmuxp.sh
-
 # oMLX: CLI shim path begin
 case ":$PATH:" in
   *":$HOME/.omlx/bin:"*) ;;
