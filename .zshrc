@@ -115,3 +115,56 @@ case ":$PATH:" in
   *) export PATH="$HOME/.omlx/bin:$PATH" ;;
 esac
 # oMLX: CLI shim path end
+
+# Rex uses these shell titles when "Prefer generated titles" is off.
+if [[ -n $REX_BLOCK ]]; then
+  # Show the command and directory, shortening long paths to ../folder.
+  # Shell hooks let manually renamed Rex tabs keep their chosen names.
+
+  autoload -Uz add-zsh-hook
+
+  # Preserve paths up to 24 characters; longer paths keep the final folder name.
+  print_rex_terminal_title() {
+    local directory_label=$PWD
+    if [[ $PWD == $HOME ]]; then
+      directory_label='~'
+    elif [[ $PWD == $HOME/* ]]; then
+      directory_label="~/${PWD#$HOME/}"
+    fi
+
+    if (( ${#directory_label} > 24 )); then
+      directory_label="../${PWD:t}"
+    fi
+
+    # Directory names may contain control characters; omit them from terminal titles.
+    directory_label=${directory_label//[[:cntrl:]]/}
+    printf '\033]2;%s %s\007' "$1" "$directory_label"
+  }
+
+  # Restore the shell name whenever a command finishes and the prompt returns.
+  print_rex_shell_title() {
+    print_rex_terminal_title zsh
+  }
+
+  # Use zsh's expanded command text so aliases such as lg display as lazygit.
+  # Only print a simple executable name; never include command arguments.
+  print_rex_command_title() {
+    local -a command_words
+    command_words=( ${(z)2} )
+    local program_name=${command_words[1]:t}
+
+    if [[ -z $program_name || $program_name == *[^a-zA-Z0-9_.+-]* ]]; then
+      program_name=zsh
+    fi
+
+    print_rex_terminal_title "$program_name"
+  }
+
+  add-zsh-hook precmd print_rex_shell_title
+  add-zsh-hook preexec print_rex_command_title
+fi
+
+# Keep the CLI matching the Rex server ahead of other installed versions.
+if [[ -n $REX_BIN_DIR ]]; then
+  path=("$REX_BIN_DIR" "${(@)path:#$REX_BIN_DIR}")
+fi
