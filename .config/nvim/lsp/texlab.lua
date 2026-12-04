@@ -3,7 +3,6 @@ return {
 	cmd = { "texlab" },
 	filetypes = { "tex", "plaintex", "bib" },
 	root_markers = { ".latexmkrc", ".git" },
-	single_file_support = true,
 	settings = {
 		texlab = {
 			build = {
