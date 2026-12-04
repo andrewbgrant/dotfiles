@@ -44,19 +44,27 @@ return {
 			vim.api.nvim_create_autocmd("User", {
 				group = vim.api.nvim_create_augroup("user_codediff", { clear = true }),
 				pattern = "CodeDiffOpen",
-				callback = function()
-					for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+				callback = function(event)
+					for _, win in ipairs(vim.api.nvim_tabpage_list_wins(event.data.tabpage)) do
 						vim.wo[win].cursorline = false
+						vim.wo[win].relativenumber = false
 					end
 				end,
 			})
 		end,
 		opts = {
+			diff = {
+				compact_context_lines = 5,
+				cycle_hunks_across_files = true,
+			},
 			explorer = {
 				position = "left",
 				width = 45,
 				view_mode = "tree",
 				flatten_dirs = false,
+				line_stats = {
+					enabled = true,
+				},
 			},
 			history = {
 				view_mode = "tree",
