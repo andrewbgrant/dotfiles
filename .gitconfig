@@ -5,10 +5,10 @@
 	email = andrewbg8@gmail.com
 [http]
 	postBuffer = 524288000
-	bufferSize = 512m
 
 [core]
     pager = delta
+    editor = nvim
 
 [interactive]
     diffFilter = delta --color-only
