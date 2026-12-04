@@ -1,6 +1,6 @@
 return {
 	name = "pyrefly",
-	cmd = { "pyrefly", "lsp" },
+	cmd = require("config.python_tool")("pyrefly", { "lsp" }),
 	filetypes = { "python" },
 	root_markers = {
 		"pyrefly.toml",
