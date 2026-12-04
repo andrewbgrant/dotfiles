@@ -23,30 +23,31 @@ return {
 	},
 
 	{
-		"echasnovski/mini.pairs",
+		"nvim-mini/mini.pairs",
 		event = "InsertEnter",
 		opts = {},
 	},
 
 	{
-		"echasnovski/mini.surround",
+		"nvim-mini/mini.surround",
 		version = "*",
 		event = "VeryLazy",
 		opts = {
 			mappings = {
-				add = "sa",
-				delete = "sd",
-				find = "sf",
-				find_left = "sF",
-				highlight = "sh",
-				replace = "sr",
-				update_n_lines = "sn",
+				-- A gs prefix keeps Flash's `s` from waiting on timeoutlen.
+				add = "gsa",
+				delete = "gsd",
+				find = "gsf",
+				find_left = "gsF",
+				highlight = "gsh",
+				replace = "gsr",
+				update_n_lines = "gsn",
 			},
 		},
 	},
 
 	{
-		"echasnovski/mini.hipatterns",
+		"nvim-mini/mini.hipatterns",
 		event = "VeryLazy",
 		opts = function()
 			local hi = require("mini.hipatterns")
@@ -89,14 +90,14 @@ return {
 	},
 
 	{
-		"echasnovski/mini.cursorword",
+		"nvim-mini/mini.cursorword",
 		version = "*",
 		event = "VeryLazy",
 		opts = {},
 	},
 
 	{
-		"echasnovski/mini.ai",
+		"nvim-mini/mini.ai",
 		event = "VeryLazy",
 		-- Supplies function, class, and block queries for Mini.ai's text objects.
 		dependencies = { { "nvim-treesitter/nvim-treesitter-textobjects", branch = "main" } },
@@ -171,6 +172,7 @@ return {
 				{ "<leader>l", group = "Lazygit" },
 				{ "<leader>p", group = "Preferences" },
 				{ "<leader>w", group = "Window" },
+				{ "gs", group = "Surround", mode = { "n", "x" } },
 			},
 		},
 		keys = {
@@ -186,8 +188,8 @@ return {
 
 	{
 		"MeanderingProgrammer/render-markdown.nvim",
-		ft = { "markdown", "codecompanion" },
-		dependencies = { "nvim-treesitter/nvim-treesitter", "echasnovski/mini.icons" },
+		ft = { "markdown" },
+		dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-mini/mini.icons" },
 		opts = {
 			completions = { blink = { enabled = true } },
 			code = { width = "block" },
@@ -209,11 +211,7 @@ return {
 					"NONE",
 				},
 			},
-			latex = {
-				enabled = true,
-				converter = "latex2text",
-				highlight = "RenderMarkdownMath",
-			},
+			latex = { enabled = false },
 		},
 	},
 
