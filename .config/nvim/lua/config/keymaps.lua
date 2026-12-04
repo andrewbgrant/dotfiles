@@ -37,14 +37,19 @@ end
 
 vim.keymap.set("n", "<leader>gS", stage_current_file, { desc = "Stage File" })
 -- Windows
--- Move between windows; at the edge of nvim, hand off to the neighbouring Rex pane.
--- Rex's init.lua passes Ctrl+hjkl through to nvim, so nvim decides when to leave.
-local function navigate(wincmd, rex_direction)
+-- Move between windows; at the edge of nvim, hand off to the neighbouring tmux or Rex pane.
+-- Both pass Ctrl+hjkl through to nvim (tmux.conf, rex/init.lua), so nvim decides when to leave.
+local function navigate(wincmd, tmux_flag, rex_direction)
 	return function()
 		local before = vim.fn.winnr()
 		vim.cmd("wincmd " .. wincmd)
+		if vim.fn.winnr() ~= before then
+			return
+		end
 		local block = vim.env.REX_BLOCK
-		if vim.fn.winnr() == before and block and block ~= "" then
+		if vim.env.TMUX then
+			vim.system({ "tmux", "select-pane", tmux_flag })
+		elseif block and block ~= "" then
 			vim.system({
 				"rex",
 				"api",
@@ -57,10 +62,10 @@ local function navigate(wincmd, rex_direction)
 		end
 	end
 end
-local nav_left = navigate("h", "left")
-local nav_down = navigate("j", "down")
-local nav_up = navigate("k", "up")
-local nav_right = navigate("l", "right")
+local nav_left = navigate("h", "-L", "left")
+local nav_down = navigate("j", "-D", "down")
+local nav_up = navigate("k", "-U", "up")
+local nav_right = navigate("l", "-R", "right")
 
 vim.keymap.set("n", "<C-h>", nav_left, { desc = "Go to left window or Rex pane" })
 vim.keymap.set("n", "<C-j>", nav_down, { desc = "Go to lower window or Rex pane" })
