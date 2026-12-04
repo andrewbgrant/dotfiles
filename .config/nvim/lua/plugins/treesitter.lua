@@ -8,15 +8,43 @@ return {
 			require("nvim-treesitter").setup({
 				install_dir = vim.fn.stdpath("data") .. "/site",
 			})
+			-- Only install what is missing, so normal startups do no install work.
+			local wanted = {
+				"bash",
+				"c",
+				"css",
+				"go",
+				"html",
+				"javascript",
+				"json",
+				"lua",
+				"markdown",
+				"markdown_inline",
+				"python",
+				"query",
+				"rust",
+				"sql",
+				"toml",
+				"tsx",
+				"typescript",
+				"vim",
+				"vimdoc",
+				"yaml",
+			}
+			local installed = require("nvim-treesitter").get_installed()
+			local missing = vim.tbl_filter(function(lang)
+				return not vim.list_contains(installed, lang)
+			end, wanted)
+			if #missing > 0 then
+				require("nvim-treesitter").install(missing)
+			end
 
 			vim.api.nvim_create_autocmd("FileType", {
 				group = vim.api.nvim_create_augroup("user_treesitter", { clear = true }),
-				callback = function()
-					pcall(vim.treesitter.start)
-					if vim.bo.filetype ~= "" then
-						pcall(function()
-							vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-						end)
+				callback = function(event)
+					-- Only use Treesitter indentation where a parser actually attached.
+					if pcall(vim.treesitter.start, event.buf) then
+						vim.bo[event.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
 					end
 				end,
 			})
