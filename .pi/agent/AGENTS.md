@@ -25,7 +25,7 @@ Only add permanent tests for complex logic. Do not test what the compiler or lin
 
 ## Processes
 
-Start dev servers and other long-running processes in a Rex tab (`rex window new -s "$REX_SESSION" Server --focus=false -c <dir> -- <cmd>`), never as background shell jobs, `&`, or `nohup`. Before finishing, stop any you started unless I say to keep them.
+Start dev servers and other long-running processes in a Rex tab (`rex window new Server --focus=false -c <dir> -- <cmd>`, which opens in the current pane's session), never as background shell jobs, `&`, or `nohup`. Before finishing, stop any you started unless I say to keep them.
 
 ## Commits
 
