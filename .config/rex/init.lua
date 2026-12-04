@@ -46,10 +46,10 @@ local terminal = "com.superlogical.terminal"
 local vim_names = { vim = true, nvim = true, vi = true, view = true }
 
 local function runs_vim(block_id)
-	local p = rex.block.call(terminal, "process", { block_id = block_id })
-	local fg = p and p.foreground
-	if not fg then return false end
-	return vim_names[fg.name] or vim_names[fg.argv0] or false
+	local process = rex.block.call(terminal, "process", { block_id = block_id })
+	local foreground = process and process.foreground
+	if not foreground then return false end
+	return vim_names[foreground.name] or vim_names[foreground.argv0] or false
 end
 
 for key, direction in pairs({ ["ctrl+h"] = "left", ["ctrl+j"] = "down", ["ctrl+k"] = "up", ["ctrl+l"] = "right" }) do

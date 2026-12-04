@@ -94,7 +94,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
 		map("n", "gy", vim.lsp.buf.type_definition, "Goto Type Definition")
 		map("n", "gK", vim.lsp.buf.signature_help, "Signature Help")
-		map("i", "<c-k>", vim.lsp.buf.signature_help, "Signature Help")
 		map({ "n", "x" }, "<leader>c", vim.lsp.buf.code_action, "Code Action")
 	end,
 })

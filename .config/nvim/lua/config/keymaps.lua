@@ -37,6 +37,35 @@ end
 
 vim.keymap.set("n", "<leader>gS", stage_current_file, { desc = "Stage File" })
 -- Windows
+-- Move between windows; at the edge of nvim, hand off to the neighbouring Rex pane.
+-- Rex's init.lua passes Ctrl+hjkl through to nvim, so nvim decides when to leave.
+local function navigate(wincmd, rex_direction)
+	return function()
+		local before = vim.fn.winnr()
+		vim.cmd("wincmd " .. wincmd)
+		local block = vim.env.REX_BLOCK
+		if vim.fn.winnr() == before and block and block ~= "" then
+			vim.system({
+				"rex",
+				"api",
+				"call",
+				"-s",
+				block,
+				"session.focus_direction",
+				vim.json.encode({ direction = rex_direction }),
+			})
+		end
+	end
+end
+local nav_left = navigate("h", "left")
+local nav_down = navigate("j", "down")
+local nav_up = navigate("k", "up")
+local nav_right = navigate("l", "right")
+
+vim.keymap.set("n", "<C-h>", nav_left, { desc = "Go to left window or Rex pane" })
+vim.keymap.set("n", "<C-j>", nav_down, { desc = "Go to lower window or Rex pane" })
+vim.keymap.set("n", "<C-k>", nav_up, { desc = "Go to upper window or Rex pane" })
+vim.keymap.set("n", "<C-l>", nav_right, { desc = "Go to right window or Rex pane" })
 vim.keymap.set("n", "<leader>wx", "<C-W>c", { desc = "Delete window" })
 vim.keymap.set("n", "<leader>w-", "<C-W>s", { desc = "Split window below" })
 vim.keymap.set("n", "<leader>w|", "<C-W>v", { desc = "Split window right" })
@@ -84,7 +113,7 @@ end, { desc = "Copy Line Diagnostics" })
 vim.keymap.set("n", "<leader>pd", vim.diagnostic.open_float, { desc = "Line Diagnostics" })
 
 vim.keymap.set("t", "<esc><esc>", "<c-\\><c-n>", { desc = "Enter Normal Mode" })
-vim.keymap.set("t", "<C-h>", "<cmd>wincmd h<cr>", { desc = "Go to left window" })
-vim.keymap.set("t", "<C-j>", "<cmd>wincmd j<cr>", { desc = "Go to lower window" })
-vim.keymap.set("t", "<C-k>", "<cmd>wincmd k<cr>", { desc = "Go to upper window" })
-vim.keymap.set("t", "<C-l>", "<cmd>wincmd l<cr>", { desc = "Go to right window" })
+vim.keymap.set("t", "<C-h>", nav_left, { desc = "Go to left window or Rex pane" })
+vim.keymap.set("t", "<C-j>", nav_down, { desc = "Go to lower window or Rex pane" })
+vim.keymap.set("t", "<C-k>", nav_up, { desc = "Go to upper window or Rex pane" })
+vim.keymap.set("t", "<C-l>", nav_right, { desc = "Go to right window or Rex pane" })
