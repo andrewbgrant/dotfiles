@@ -6,8 +6,7 @@ local opt = vim.opt
 opt.shortmess:append({ W = true, c = true, C = true })
 opt.confirm = true
 
--- opt.laststatus = 0
-opt.laststatus = 3 -- global statusline
+opt.laststatus = 3 -- global statusline (lualine globalstatus matches)
 
 opt.termguicolors = true
 opt.clipboard = "unnamedplus"
@@ -51,6 +50,6 @@ vim.diagnostic.config({
 	float = {
 		focusable = false,
 		border = "rounded",
-		source = "always",
+		source = "if_many",
 	},
 })

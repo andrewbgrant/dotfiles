@@ -8,7 +8,7 @@ return {
 				theme = "auto",
 				section_separators = { left = "", right = "" },
 				component_separators = { left = "", right = "" },
-				globalstatus = false,
+				globalstatus = true,
 			},
 
 			sections = {
@@ -35,22 +35,6 @@ return {
 				lualine_x = { { "diff" } },
 				lualine_y = { { "branch" } },
 				lualine_z = { "%l/%L" },
-			},
-			inactive_sections = {
-				lualine_a = {},
-				lualine_b = {
-					{
-						"filename",
-						path = 1,
-						symbols = {
-							modified = "[+]",
-							readonly = "[-]",
-							unnamed = "[No Name]",
-							newfile = "[New]",
-						},
-					},
-				},
-				lualine_c = {},
 			},
 		})
 	end,
