@@ -12,6 +12,7 @@ source /opt/homebrew/opt/zsh-autocomplete/share/zsh-autocomplete/zsh-autocomplet
 source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 
 # History
+HISTFILE="$HOME/.local/state/zsh/history"  # /etc/zshrc defaults it to ~/.zsh_history
 HISTSIZE=5000
 SAVEHIST=5000
 setopt HIST_IGNORE_DUPS      # Don't record duplicates
@@ -40,8 +41,14 @@ nvm() {
 }
 
 # bun 
-export PATH="/Users/andrewgrant/.bun/bin:$PATH"
-[ -s "/Users/andrewgrant/.bun/_bun" ] && source "/Users/andrewgrant/.bun/_bun"
+export PATH="$HOME/.bun/bin:$PATH"
+# _bun runs a bare compinit (writing ~/.zcompdump) unless compinit exists;
+# zsh-autocomplete already initialized completion, so stub it while sourcing.
+if [ -s "$HOME/.bun/_bun" ]; then
+  compinit() { : }
+  source "$HOME/.bun/_bun"
+  unfunction compinit
+fi
 
 # Python/uv
 . "$HOME/.local/bin/env"
@@ -51,8 +58,9 @@ uv() {
   eval "$(uv generate-shell-completion zsh)"
   uv "$@"
 }
-if [ -d "$HOME/.uv_global" ]; then
-    source $HOME/.uv_global/bin/activate
+# Default Python env for scratch work and VS Code notebooks
+if [ -d "$HOME/.local/share/venv" ]; then
+    source "$HOME/.local/share/venv/bin/activate"
 fi
 
 #####################################################################

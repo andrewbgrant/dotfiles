@@ -9,7 +9,7 @@ return {
 			ai = false,
 			timeout = 60000,
 			completion = false,
-			connections_path = vim.fn.expand("~/.dbenv/connections.json"),
+			connections_path = vim.fn.stdpath("data") .. "/grip/connections.json",
 			discovery = false,
 			picker = "snacks",
 		},

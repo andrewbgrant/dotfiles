@@ -23,3 +23,9 @@ fi
 
 export VISUAL='nvim'
 export EDITOR='nvim'
+
+# Keep tool state out of $HOME
+export SHELL_SESSIONS_DISABLE=1                            # Terminal.app's ~/.zsh_sessions
+export PYTHON_HISTORY="$HOME/.local/state/python/history"  # ~/.python_history
+export IPYTHONDIR="$HOME/.local/state/ipython"             # ~/.ipython (ipykernel state)
+export MPLCONFIGDIR="$HOME/.cache/matplotlib"              # ~/.matplotlib font cache
