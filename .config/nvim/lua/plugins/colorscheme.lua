@@ -4,7 +4,7 @@ return {
 		lazy = false,
 		priority = 1000,
 		config = function()
-			require("spacecowboy").setup({})
+			require("spacecowboy").setup()
 			vim.cmd.colorscheme("spacecowboy")
 		end,
 	},

@@ -5,9 +5,6 @@
         "MiniHipatterns"
     ],
     "diagnostics.disable": [
-        "deprecated",
-        "unused-local",
-        "undefined-field",
-        "undefined-global"
+        "unused-local"
     ]
 }

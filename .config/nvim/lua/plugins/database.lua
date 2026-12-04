@@ -26,6 +26,7 @@ return {
 			-- Grip normally writes history, saved queries, and filters to each
 			-- project's .grip directory. Keep that state global and out of repos.
 			local global_grip_dir = vim.fn.stdpath("data") .. "/grip"
+			---@diagnostic disable-next-line: duplicate-set-field
 			require("dadbod-grip.paths").grip_dir = function()
 				return global_grip_dir
 			end

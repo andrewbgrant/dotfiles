@@ -2,9 +2,6 @@ return {
 	"saghen/blink.cmp",
 	version = "1.*",
 	event = "InsertEnter",
-	config = function(_, opts)
-		require("blink.cmp").setup(opts)
-	end,
 	opts = {
 		cmdline = {
 			keymap = {
