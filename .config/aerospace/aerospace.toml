@@ -6,7 +6,7 @@ persistent-workspaces = ['1', '2', '3', '4', '5', '6', 's', 'c']
 key-mapping.preset = 'qwerty'
 
 [mode.main.binding]
-alt-enter = 'exec-and-forget open -n /Applications/WezTerm.app'
+alt-enter = 'exec-and-forget open -a Rex'
 
 alt-h = 'focus left'
 alt-j = 'focus down'
