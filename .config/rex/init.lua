@@ -37,3 +37,25 @@
 -- Cmd+Shift+.            Dismiss notice
 
 -- Add rex.bind / rex.unbind calls below only for deliberate customizations.
+
+-- Vim-aware pane navigation (like vim-tmux-navigator).
+-- Ctrl+h/j/k/l moves focus between Rex panes, except when the pane runs (n)vim:
+-- then the key passes through and nvim's own keymaps hand off at its edges
+-- (see nvim/lua/config/keymaps.lua).
+local terminal = "com.superlogical.terminal"
+local vim_names = { vim = true, nvim = true, vi = true, view = true }
+
+local function runs_vim(block_id)
+	local p = rex.block.call(terminal, "process", { block_id = block_id })
+	local fg = p and p.foreground
+	if not fg then return false end
+	return vim_names[fg.name] or vim_names[fg.argv0] or false
+end
+
+for key, direction in pairs({ ["ctrl+h"] = "left", ["ctrl+j"] = "down", ["ctrl+k"] = "up", ["ctrl+l"] = "right" }) do
+	rex.bind(key, function(ctx)
+		if runs_vim(ctx.block_id) then return false end
+		rex.session.focus_direction({ direction = direction })
+		return true
+	end)
+end
