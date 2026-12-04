@@ -10,10 +10,6 @@ return {
 				args = { "-pdf", "-interaction=nonstopmode", "-synctex=1", "%f" },
 				onSave = false,
 			},
-			forwardSearch = {
-				executable = nil,
-				args = {},
-			},
 		},
 	},
 }

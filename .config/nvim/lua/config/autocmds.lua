@@ -35,7 +35,7 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 -- Close helper windows with 'q'
 vim.api.nvim_create_autocmd("FileType", {
 	group = augroup("close_with_q"),
-	pattern = { "help", "lspinfo", "qf", "notify", "checkhealth", "gitsigns-blame" },
+	pattern = { "help", "qf", "checkhealth", "gitsigns-blame" },
 	callback = function(event)
 		vim.bo[event.buf].buflisted = false
 		vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = event.buf, silent = true })

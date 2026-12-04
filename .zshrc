@@ -70,7 +70,6 @@ fi
 PURPLE='%F{5}'
 BLUE='%F{cyan}'
 GREEN='%F{green}'
-YELLOW='%F{yellow}'
 RED='%F{red}'
 RESET='%f'
 

@@ -3,7 +3,6 @@ return {
 		"stevearc/oil.nvim",
 		-- Netrw is disabled, so Oil must load at startup to open directories.
 		lazy = false,
-		opts = {},
 		dependencies = {
 			{
 				"malewicz1337/oil-git.nvim",

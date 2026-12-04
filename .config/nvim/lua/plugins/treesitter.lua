@@ -64,8 +64,5 @@ return {
 				desc = "TSContext",
 			},
 		},
-		config = function(_, opts)
-			require("treesitter-context").setup(opts)
-		end,
 	},
 }

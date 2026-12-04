@@ -387,7 +387,6 @@ return {
         -- stylua: ignore
         keys = {
             { "<c-x>",            function() Snacks.bufdelete() end,                                                  desc = "delete buffer" },
-            -- { "<c-d>",            function() Snacks.bufdelete.other() end,                                            desc = "delete all other buffer" },
             { "<leader>lg",        function() Snacks.lazygit() end,                                                    desc = "Lazygit" },
 
             -- Top Pickers & Explorer
@@ -492,7 +491,6 @@ return {
             {
                 "<leader>o",
                 function()
-                    require("lazy").load({ plugins = { "oil.nvim" } })
                     local find_command = {
                         "fd",
                         "--type",

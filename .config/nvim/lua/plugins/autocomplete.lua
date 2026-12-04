@@ -30,7 +30,6 @@ return {
 			documentation = {
 				auto_show = true,
 				auto_show_delay_ms = 500,
-				-- window = { border = "rounded" },
 			},
 			menu = {
 				scrollbar = false,
@@ -71,5 +70,4 @@ return {
 			},
 		},
 	},
-	opts_extend = { "sources.default" },
 }
