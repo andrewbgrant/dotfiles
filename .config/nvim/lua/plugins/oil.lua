@@ -1,16 +1,28 @@
 return {
 	{
 		"stevearc/oil.nvim",
-		lazy = true,
+		-- Netrw is disabled, so Oil must load at startup to open directories.
+		lazy = false,
 		opts = {},
 		dependencies = {
-			{ "echasnovski/mini.icons", opts = {} },
-			{ "malewicz1337/oil-git.nvim", opts = {} },
+			{
+				"malewicz1337/oil-git.nvim",
+				opts = { show_file_highlights = false, show_directory_highlights = false },
+			},
 		},
 		config = function()
+			local function set_highlights()
+				vim.api.nvim_set_hl(0, "OilFile", { fg = "#eeeeee" })
+				vim.api.nvim_set_hl(0, "OilMetadata", { fg = "#777d87" })
+			end
+			set_highlights()
+			vim.api.nvim_create_autocmd("ColorScheme", {
+				group = vim.api.nvim_create_augroup("OilHighlights", { clear = true }),
+				callback = set_highlights,
+			})
 			require("oil").setup({
 				-- Unmap oil's buffer-local <C-h>/<C-l> defaults (select-horizontal / refresh)
-				-- so global vim-tmux-navigator mappings keep working in oil windows
+				-- so the global window-navigation mappings keep working in oil windows
 				keymaps = {
 					["<C-h>"] = false,
 					["<C-l>"] = false,
@@ -27,7 +39,11 @@ return {
 						desc = "Reveal in Finder",
 					},
 				},
-				columns = { "permissions", "size", "mtime", "icon" },
+				columns = {
+					{ "permissions", highlight = "OilMetadata" },
+					{ "size", highlight = "OilMetadata" },
+					{ "mtime", highlight = "OilMetadata", format = "%b %d %H:%M   " },
+				},
 				delete_to_trash = true,
 				skip_confirm_for_simple_edits = true,
 				prompt_save_on_select_new_entry = true,
