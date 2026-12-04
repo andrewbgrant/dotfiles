@@ -48,7 +48,13 @@
   "fullscreenExitOutput": "transcript",
   "theme": "merino",
   "compaction": {
-    "enabled": true
+    "enabled": true,
+    "modelOverrides": {
+      "claude-code/claude-opus-5-5": { "reserveTokens": 500000 },
+      "claude-code/claude-sonnet-5-5": { "reserveTokens": 500000 },
+      "claude-code/claude-fable-5-2": { "reserveTokens": 500000 },
+      "claude-code/claude-haiku-5-5": { "reserveTokens": 500000 }
+    }
   },
   "transport": "auto",
   "httpIdleTimeoutMs": 0,
