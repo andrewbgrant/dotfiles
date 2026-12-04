@@ -2,9 +2,30 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isAbsolute, relative } from "node:path";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 
+// The subagents skill drives other agents through rex in bash; these calls read as conversation, not shell noise.
+export function subagentRows(name: string, args: unknown): { label: string; detail: string }[] {
+	const command = (args as { command?: unknown } | undefined)?.command;
+	if (name !== "bash" || typeof command !== "string") return [];
+	const spawns = [...command.matchAll(/rex window new ["']?([\w-]+)["']?[\s\S]*?-- pi\b/g)];
+	if (spawns.length) {
+		return spawns.map((spawn, index) => {
+			const brief = command.slice(spawn.index, spawns[index + 1]?.index);
+			return { label: `⏵ ${spawn[1]}`, detail: brief.match(/Task:\s*([^\n"]*)/)?.[1] ?? "" };
+		});
+	}
+	const sent = command.match(/rex send -[wb] (\S+) (["'])(?:\[from [^\]]*\] )?([\s\S]*?)\2 && rex send-key/);
+	if (sent) return [{ label: `→ ${sent[1].startsWith("block:") ? "orchestrator" : sent[1]}`, detail: sent[3] }];
+	return [];
+}
+
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		ctx.ui.setHiddenThinkingLabel("");
+	});
+
+	// Messages other agents type into this pane arrive as user messages; mark them as theirs.
+	pi.registerMarkdownTransformer((markdown) => markdown.replace(/^\[from ([\w-]+)\] /, "**← $1** "), {
+		messageTypes: ["user"],
 	});
 
 	pi.registerToolRenderer((name, next) => {
@@ -35,13 +56,18 @@ export default function (pi: ExtensionAPI) {
 				if ((values?.path || values?.file_path) && isAbsolute(detail)) {
 					detail = relative(context.cwd, detail);
 				}
-				detail = detail.replace(/\s+/g, " ").trim();
-				const label = `${marker ? `${theme.fg(color, marker)} ` : ""}${theme.fg("muted", name)}`;
-				const text = `${label}${detail ? ` ${theme.fg("muted", detail)}` : ""}`;
+				const subagents = subagentRows(name, args);
+				const rows = subagents.length
+					? subagents.map((row) => ({ label: theme.fg("accent", row.label), detail: row.detail }))
+					: [{ label: theme.fg("muted", name), detail }];
+				const texts = rows.map((row) => {
+					const rowDetail = row.detail.replace(/\s+/g, " ").trim();
+					return `${marker ? `${theme.fg(color, marker)} ` : ""}${row.label}${rowDetail ? ` ${theme.fg("muted", rowDetail)}` : ""}`;
+				});
 				return {
 					render: (width) => {
 						const padding = Math.min(context.outputPad, Math.floor(width / 2));
-						return [" ".repeat(padding) + truncateToWidth(text, width - padding * 2, "…")];
+						return texts.map((text) => " ".repeat(padding) + truncateToWidth(text, width - padding * 2, "…"));
 					},
 					invalidate() {},
 				};

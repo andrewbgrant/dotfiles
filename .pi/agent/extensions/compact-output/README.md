@@ -4,6 +4,8 @@ The grouping extension is enabled at `index.ts`, wrapping the individual-call re
 
 The first call owns the group summary, which shows duration, call count, and a failure count when any call failed (e.g. `▸ Worked for 10s · 3 tool calls · 1 failed`). Other call/result components return no lines while collapsed. Clicking the summary reveals compact rows; Pi's existing tool-expansion shortcut reveals full details. Execution, results, and model context are unchanged.
 
+Calls made by the `subagents` skill are the exception to collapsing: a spawn (`⏵ scout <task>`) or a message to another agent (`→ scout <text>`) keeps its compact row visible in a collapsed group, and a `[from scout]` message typed into the pane by another agent shows as `← scout`.
+
 ## Verify against installed, unpatched Pi
 
 ```bash

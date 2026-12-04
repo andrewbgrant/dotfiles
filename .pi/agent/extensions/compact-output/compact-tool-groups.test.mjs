@@ -195,6 +195,32 @@ try {
   assert.doesNotThrow(() => retiring.render(80));
   console.log('PASS stale-context rendering, shutdown, and fresh-session tool grouping');
 
+  entries = [];
+  components = [];
+  await emit('session_start');
+  const bash = (id, command) => ({type: 'toolCall', id, name: 'bash', arguments: {command}});
+  const look = call('look');
+  const spawn = bash('spawn', `rex window new scout --focus=false -c "$PWD" -- pi \\\n  --model claude-code/claude-opus-5-5 \\\n  "You are subagent 'scout'. Orchestrator pane: $REX_BLOCK.\nTask: find the auth code\nReport file paths."`);
+  const tell = bash('tell', 'rex send -w scout "[from orchestrator] also check migrations" && rex send-key -w scout enter');
+  const report = bash('report', 'rex send -b block:01a2 "[from scout] done, see /tmp/scout.md" && rex send-key -b block:01a2 enter');
+  const close = bash('close', 'rex window close scout');
+  await emit('message_start', {message: assistant([look, spawn, tell, report, close])});
+  const [l, s, t, r, x] = [look, spawn, tell, report, close].map((part) => create(part));
+  assert.match(text(l), /Working for 0s · 5 tool calls$/);
+  assert.match(text(s), /^\s+· ⏵ scout find the auth code$/);
+  await finish(s, spawn.id);
+  assert.match(text(s), /^\s+⏵ scout find the auth code$/);
+  assert.match(text(t), /· → scout also check migrations$/);
+  assert.match(text(r), /· → orchestrator done, see \/tmp\/scout.md$/);
+  assert.deepEqual(x.render(80), []);
+  const both = create(bash('both', 'rex window new a -- pi "Task: one" & rex window new b -- pi "Task: two"'));
+  click(l);
+  assert.match(text(both), /· ⏵ a one\n\s+· ⏵ b two$/);
+  const transform = extension.markdownTransformer.transformer;
+  assert.equal(transform('[from scout] done', {messageType: 'user'}), '**← scout** done');
+  assert.equal(transform('see [from scout] above', {messageType: 'user'}), 'see [from scout] above');
+  console.log('PASS subagent spawn and message rows stay visible in a collapsed group; incoming messages are labelled');
+
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   const imageCall = call('image');
   entries = [entry(assistant([imageCall], '', 1000), 0)];

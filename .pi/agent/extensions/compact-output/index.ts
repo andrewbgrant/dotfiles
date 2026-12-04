@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { MouseRegion, truncateToWidth } from "@earendil-works/pi-tui";
-import compactOutput from "./renderers.ts";
+import compactOutput, { subagentRows } from "./renderers.ts";
 
 type Group = {
 	calls: Row[];
@@ -118,7 +118,7 @@ export default function (pi: ExtensionAPI) {
 		return row.group.opened;
 	}
 
-	pi.registerToolRenderer((_name, next) => {
+	pi.registerToolRenderer((name, next) => {
 		const original = next();
 		if (!original?.renderCall || !original.renderResult) return original;
 		const { renderCall, renderResult } = original;
@@ -131,6 +131,7 @@ export default function (pi: ExtensionAPI) {
 				if (!row) return content;
 				row.redraw = context.invalidate;
 				const owner = row.group.calls[0] === row;
+				const pinned = subagentRows(name, args).length > 0;
 				return new MouseRegion(
 					{
 						render(width) {
@@ -154,7 +155,7 @@ export default function (pi: ExtensionAPI) {
 								const pad = Math.min(context.outputPad, Math.floor(width / 2));
 								lines.push(" ".repeat(pad) + truncateToWidth(summary, width - pad * 2, theme.fg("muted", "…")));
 							}
-							if (opened) lines.push(...content.render(width));
+							if (opened || pinned) lines.push(...content.render(width));
 							return lines;
 						},
 						invalidate: () => content.invalidate(),

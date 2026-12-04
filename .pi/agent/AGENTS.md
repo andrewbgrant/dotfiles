@@ -27,6 +27,8 @@ Only add permanent tests for complex logic. Do not test what the compiler or lin
 
 Start dev servers and other long-running processes in a Rex tab (`rex window new Server --focus=false -c <dir> -- <cmd>`, which opens in the current pane's session), never as background shell jobs, `&`, or `nohup`. Before finishing, stop any you started unless I say to keep them.
 
+Delegate searches, sweeps, mechanical edits and independent parts of a task to Opus subagents with the `subagents` skill.
+
 ## Commits
 
 - Commit only when asked. Never amend or force-push unless asked.
