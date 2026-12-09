@@ -8,7 +8,8 @@
     "npm:pi-web-access",
     "npm:@earendil-works/pi-voice",
     "https://github.com/earendil-works/pi-claude-code",
-    "npm:@juicesharp/rpiv-ask-user-question"
+    "npm:@juicesharp/rpiv-ask-user-question",
+    "npm:pi-context-view"
   ],
   "terminal": {
     "showTerminalProgress": true,
@@ -50,10 +51,18 @@
   "compaction": {
     "enabled": true,
     "modelOverrides": {
-      "claude-code/claude-opus-5-5": { "reserveTokens": 500000 },
-      "claude-code/claude-sonnet-5-5": { "reserveTokens": 500000 },
-      "claude-code/claude-fable-5-2": { "reserveTokens": 500000 },
-      "claude-code/claude-haiku-5-5": { "reserveTokens": 500000 }
+      "claude-code/claude-opus-5-5": {
+        "reserveTokens": 500000
+      },
+      "claude-code/claude-sonnet-5-5": {
+        "reserveTokens": 500000
+      },
+      "claude-code/claude-fable-5-2": {
+        "reserveTokens": 500000
+      },
+      "claude-code/claude-haiku-5-5": {
+        "reserveTokens": 500000
+      }
     }
   },
   "transport": "auto",
@@ -64,7 +73,8 @@
   },
   "collapseChangelog": false,
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1"
   },
   "notices": {
     "cacheMisses": false,
