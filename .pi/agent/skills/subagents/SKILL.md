@@ -1,13 +1,13 @@
 ---
 name: subagents
-description: Spawn subagents (other pi agents in Rex tabs) and exchange messages with them. Use whenever the user asks for subagents, agents, delegation or parallel work ("use subagents to work on this"), and on your own for independent tasks that can run in parallel, broad searches whose file dumps you don't need in context, or a review that isn't anchored on your own read. Requires Rex ($REX_BLOCK set).
+description: Spawn subagents (other pi agents in Rex tabs) and exchange messages with them. Use when the user asks for subagents, delegation or parallel work ("use subagents to work on this"). On your own, only when part of the work needs a context of its own, such as a long independent task or a review that shouldn't be anchored on your read, since a subagent repeats lookups you've already done and costs several times as much. Requires Rex ($REX_BLOCK set).
 ---
 
 # Subagents
 
 A subagent is an ordinary interactive `pi` in its own Rex tab. The user can watch it and type to it. Agents talk by typing one-line messages into each other's panes, so a message arrives as a normal user message and wakes an idle agent.
 
-Do the work yourself when it is a handful of tool calls. A subagent knows only what you put in its brief.
+Do the work yourself when it is a handful of tool calls. A subagent knows only what you put in its brief, including the rules it must work within, such as files or sources it may not use.
 
 ## Spawn
 
