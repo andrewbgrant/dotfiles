@@ -14,7 +14,7 @@ Do the work yourself when it is a handful of tool calls. A subagent knows only w
 Pick a short unique tab name (`scout`, `tests`, `review-auth`). Run from the project directory:
 
 ```sh
-rex window new scout --focus=false -c "$PWD" -- pi \
+rex window new scout --focus=false -c "$PWD" -- env PI_SUBAGENT=1 pi \
   --model claude-code/claude-opus-5-5 \
   --append-system-prompt ~/.pi/agent/skills/subagents/subagent.md \
   "You are subagent 'scout'. Orchestrator pane: $REX_BLOCK. Other agents: tests, review-auth.
