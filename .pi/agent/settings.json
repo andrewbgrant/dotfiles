@@ -1,15 +1,13 @@
 {
-  "lastChangelogVersion": "1.8.0",
-  "defaultProvider": "omlx",
-  "defaultModel": "Qwen3.8-27B-pi-adapted-MLX-4bit",
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "lastChangelogVersion": "1.9.0",
+  "defaultProvider": "claude-code",
+  "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "medium",
   "packages": [
     "git:github.com/earendil-works/pi-review",
-    "npm:pi-web-access",
-    "npm:@earendil-works/pi-voice",
-    "https://github.com/earendil-works/pi-claude-code",
-    "npm:@juicesharp/rpiv-ask-user-question",
-    "npm:pi-context-view"
+    "git:github.com/nicobailon/pi-web-access@v0.48.0",
+    "git:github.com/earendil-works/pi-claude-code"
   ],
   "terminal": {
     "showTerminalProgress": true,
@@ -20,66 +18,48 @@
   ],
   "steeringMode": "all",
   "followUpMode": "all",
-  "quietStartup": false,
   "treeFilterMode": "no-tools",
   "defaultProjectTrust": "always",
-  "fullscreenScrollbar": "auto",
   "enabledModels": [
     "claude-code/claude-opus-5-5",
     "claude-code/claude-sonnet-5-5",
     "claude-code/claude-fable-5-2",
     "claude-code/claude-haiku-5-5"
   ],
-  "enableInstallTelemetry": true,
-  "outputPad": 1,
-  "tuiMode": "fullscreen",
-  "markdown": {
-    "mermaid": "streaming"
-  },
-  "images": {
-    "autoResize": true,
-    "blockImages": false
-  },
-  "enableSkillCommands": true,
-  "showHardwareCursor": false,
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
-  "doubleEscapeAction": "tree",
   "autocompleteMaxVisible": 10,
-  "fullscreenExitOutput": "transcript",
-  "theme": "merino",
+  "theme": "dark",
   "compaction": {
-    "enabled": true,
     "modelOverrides": {
       "claude-code/claude-opus-5-5": {
-        "reserveTokens": 500000
+        "reserveTokens": 750000
       },
       "claude-code/claude-sonnet-5-5": {
-        "reserveTokens": 500000
+        "reserveTokens": 750000
       },
       "claude-code/claude-fable-5-2": {
-        "reserveTokens": 500000
+        "reserveTokens": 750000
       },
       "claude-code/claude-haiku-5-5": {
-        "reserveTokens": 500000
+        "reserveTokens": 750000
+      },
+      "anthropic/claude-opus-5-5": {
+        "reserveTokens": 750000
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "reserveTokens": 750000
+      },
+      "anthropic/claude-fable-5-2": {
+        "reserveTokens": 750000
+      },
+      "anthropic/claude-haiku-5-5": {
+        "reserveTokens": 750000
       }
     }
   },
-  "transport": "auto",
-  "httpIdleTimeoutMs": 0,
   "cacheWarming": "streaming",
-  "warnings": {
-    "anthropicExtraUsage": true
-  },
-  "collapseChangelog": false,
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
-    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1"
-  },
-  "notices": {
-    "cacheMisses": false,
-    "cacheWarming": false,
-    "compactionCosts": false,
-    "reasoningDrops": false
+    "{\"source\":\"git:github.com/nicobailon/pi-web-access@v0.48.0\",\"scope\":\"user\"}": "0.48.0"
   }
 }
