@@ -3,8 +3,9 @@
 - These are my defaults; where a repo has an established convention, match it.
 - I read a feature top to bottom and step through it in a debugger, so keep its logic in one place: sequential statements with named intermediate values, no wrappers that only forward a call, and no single-caller helper unless it names a genuinely hard step.
 - Build only for cases that exist: no speculative options, layers, generics or type variants.
+- Keep a feature's data in one or two shapes that pass through its steps unchanged, rather than reshaping it into a new type at each function.
 - Add to the file that owns the concern; a new file needs a new responsibility.
-- Spell names out; well-known abbreviations stay.
+- Name things for what they hold or do, and spell names out; well-known abbreviations stay.
 - In TypeScript, use `type` over `interface` and `function` declarations for named functions.
 - Add permanent tests only for complex logic, and remove temporary ones before finishing.
 
