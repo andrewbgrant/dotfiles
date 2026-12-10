@@ -6,7 +6,7 @@ import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 export function subagentRows(name: string, args: unknown): { label: string; detail: string }[] {
 	const command = (args as { command?: unknown } | undefined)?.command;
 	if (name !== "bash" || typeof command !== "string") return [];
-	const spawns = [...command.matchAll(/rex window new ["']?([\w-]+)["']?[\s\S]*?-- pi\b/g)];
+	const spawns = [...command.matchAll(/rex window new ["']?([\w-]+)["']?[\s\S]*?--\s+(?:env\s+(?:\w+=\S+\s+)*)?pi\b/g)];
 	if (spawns.length) {
 		return spawns.map((spawn, index) => {
 			const brief = command.slice(spawn.index, spawns[index + 1]?.index);
@@ -51,7 +51,12 @@ export default function (pi: ExtensionAPI) {
 				const marker = pending ? "·" : context.isError ? "✗" : "";
 				const color = pending ? "muted" : "error";
 				const values = args as Record<string, unknown> | undefined;
-				const value = values?.path ?? values?.file_path ?? values?.command ?? values?.pattern ?? "";
+				// A codemode script reads as its code, without comment lines such as `// @options:`.
+				const code =
+					typeof values?.code === "string"
+						? values.code.split("\n").filter((line) => !line.trim().startsWith("//")).join(" ")
+						: undefined;
+				const value = values?.path ?? values?.file_path ?? values?.command ?? values?.pattern ?? code ?? "";
 				let detail = typeof value === "string" ? value : "";
 				if ((values?.path || values?.file_path) && isAbsolute(detail)) {
 					detail = relative(context.cwd, detail);
