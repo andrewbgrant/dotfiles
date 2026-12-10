@@ -19,7 +19,7 @@ fi
 
 # ~/.zshenv
 # Only put essential environment variables here (needed for all shells)
-. "$HOME/.cargo/env"
+[[ -r "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
 
 export VISUAL='nvim'
 export EDITOR='nvim'

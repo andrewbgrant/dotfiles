@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { loadExtensions } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js';
-import { withBuiltInRenderers } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/renderers/index.js';
-import { ToolExecutionComponent } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/tool-execution.js';
-import { codemodeRenderers } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/renderer.js';
-import { initTheme } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js';
-import { setCapabilities, resetCapabilitiesCache, visibleWidth } from '/Users/andrewgrant/.bun/install/global/node_modules/@earendil-works/pi-tui/dist/index.js';
+
+const piModules = `${homedir()}/.bun/install/global/node_modules/@earendil-works`;
+const piDist = `${piModules}/pi-coding-agent/dist`;
+const { loadExtensions } = await import(`${piDist}/core/extensions/loader.js`);
+const { withBuiltInRenderers } = await import(`${piDist}/core/tools/renderers/index.js`);
+const { ToolExecutionComponent } = await import(`${piDist}/modes/interactive/components/tool-execution.js`);
+const { codemodeRenderers } = await import(`${piDist}/extensions/codemode/renderer.js`);
+const { initTheme } = await import(`${piDist}/modes/interactive/theme/theme.js`);
+const { setCapabilities, resetCapabilitiesCache, visibleWidth } = await import(`${piModules}/pi-tui/dist/index.js`);
 
 const file = fileURLToPath(new URL('./index.ts', import.meta.url));
 const loaded = await loadExtensions([file], '/tmp');

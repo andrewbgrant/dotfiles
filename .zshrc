@@ -51,7 +51,7 @@ if [ -s "$HOME/.bun/_bun" ]; then
 fi
 
 # Python/uv
-. "$HOME/.local/bin/env"
+[[ -r "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
 # Lazy load uv (the completion eval is only needed once uv is used)
 uv() {
   unfunction uv
@@ -97,6 +97,8 @@ PROMPT="${BLUE}%3~ \$(git_prompt_info)${RESET}
 #####################################################################
 # Aliases
 
+# Homebrew belongs to the personal account; other accounts on this Mac install through it.
+[[ -O /opt/homebrew ]] || alias brew='sudo -Hu andrewgrant brew'
 alias tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 alias vim='nvim'
 alias cls="printf '\033[2J\033[3J\033[H'"

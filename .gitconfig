@@ -3,6 +3,9 @@
 [user]
 	name = andrewbgrant
 	email = andrewbg8@gmail.com
+# Per-account overrides, such as the work email on the CG Work account
+[include]
+	path = ~/.gitconfig.local
 [http]
 	postBuffer = 524288000
 
