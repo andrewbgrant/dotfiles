@@ -52,7 +52,9 @@ const boundary = (overrides = {}) => ({
 test("loads, starts a goal, and continues after an ordinary assistant ending", async () => {
   const h = await harness();
   await h.command("Fix the failing tests");
-  expect(h.messages).toEqual(["Work toward this goal: Fix the failing tests"]);
+  expect(h.messages).toHaveLength(1);
+  expect(h.messages[0]).toStartWith("Work toward this goal: Fix the failing tests\n\n");
+  expect(h.messages[0]).toContain("goal_finish");
   expect(h.entries.at(-1).data.status).toBe("active");
   const result = await h.event("agent_before_settle", boundary());
   expect(result.continue).toBe(true);
@@ -79,7 +81,7 @@ test("defers to queued work and another boundary continuation", async () => {
 });
 
 for (const status of ["completed", "blocked"]) {
-  test(`${status} ends continuation and removes stale goal instructions`, async () => {
+  test(`${status} ends continuation`, async () => {
     const h = await harness();
     await h.command("Fix tests");
     await h.finish(status);
@@ -87,8 +89,6 @@ for (const status of ["completed", "blocked"]) {
     await h.event("agent_settled", { aborted: true });
     expect(h.entries.at(-1).data.status).toBe(status);
     expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
-    const context = await h.event("context", { messages: [{ role: "custom", customType: "goal-continuation" }] });
-    expect(context.messages).toEqual([]);
   });
 }
 
@@ -99,7 +99,6 @@ test("Escape stops the goal even when Pi skips the pre-settlement boundary", asy
   expect(h.entries.at(-1).data.status).toBe("stopped");
   await h.event("session_start");
   expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
-  expect((await h.event("context", { messages: [] })).messages).toEqual([]);
 });
 
 test("non-aborted settlement leaves an active goal unchanged", async () => {
@@ -130,15 +129,15 @@ test("/goal stop aborts and busy runs cannot replace the goal", async () => {
   expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
 });
 
-test("restores branch state and supplies instructions even after compaction", async () => {
+test("restores branch state and restates the goal in each continuation", async () => {
   const h = await harness();
   await h.command("Original goal");
   await h.finish("completed");
   h.entries.pop();
   await h.event("session_tree");
-  const context = await h.event("context", { messages: [] });
-  expect(context.messages[0].content).toContain("Original goal");
-  expect(await h.event("agent_before_settle", boundary())).toHaveProperty("continue", true);
+  const result = await h.event("agent_before_settle", boundary());
+  expect(result.continue).toBe(true);
+  expect(result.entries[0].content).toContain("Original goal");
   h.entries.length = 0;
   await h.event("session_start");
   expect(await h.event("agent_before_settle", boundary())).toBeUndefined();

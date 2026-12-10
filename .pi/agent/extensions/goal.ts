@@ -1,14 +1,22 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-interface GoalState {
+type GoalState = {
   objective: string;
   status: "active" | "completed" | "blocked" | "stopped";
   reason?: string;
-}
+};
 
 export default function goalExtension(pi: ExtensionAPI): void {
   let goal: GoalState | undefined;
+
+  // Sent with the goal and restated at each continuation, so it survives compaction
+  // without editing earlier turns (which would invalidate replayed thinking blocks).
+  const goalRules = `Keep making concrete progress toward this goal. Do not stop merely to recap or propose the next step.
+Respect user constraints, approval requirements, and safety rules. A goal is not permission to bypass them.
+Verify the outcome before calling goal_finish with status completed and evidence.
+If you need user input, permission, or an unavailable resource, call goal_finish with status blocked and explain exactly what is needed.
+After goal_finish, give a concise final report. Do not call it merely because one intermediate step is done.`;
 
   function updateUI(ctx: ExtensionContext): void {
     if (!ctx.hasUI) return;
@@ -62,7 +70,7 @@ export default function goalExtension(pi: ExtensionAPI): void {
       }
       goal = { objective, status: "active" };
       save(ctx);
-      pi.sendUserMessage(`Work toward this goal: ${objective}`);
+      pi.sendUserMessage(`Work toward this goal: ${objective}\n\n${goalRules}`);
     },
   });
 
@@ -85,33 +93,6 @@ export default function goalExtension(pi: ExtensionAPI): void {
         details: { ...goal },
       };
     },
-  });
-
-  pi.on("context", (event) => {
-    // Inject current state rather than relying on instructions retained by compaction.
-    const messages = event.messages.filter(
-      (message) =>
-        !(
-          message.role === "custom" &&
-          (message.customType === "goal-context" ||
-            (message.customType === "goal-continuation" && goal?.status !== "active"))
-        ),
-    );
-    if (goal?.status === "active") {
-      messages.push({
-        role: "custom",
-        customType: "goal-context",
-        content: `Active goal: ${JSON.stringify(goal.objective)}
-Keep making concrete progress toward this goal. Do not stop merely to recap or propose the next step.
-Respect user constraints, approval requirements, and safety rules. A goal is not permission to bypass them.
-Verify the outcome before calling goal_finish with status completed and evidence.
-If you need user input, permission, or an unavailable resource, call goal_finish with status blocked and explain exactly what is needed.
-After goal_finish, give a concise final report. Do not call it merely because one intermediate step is done.`,
-        display: false,
-        timestamp: Date.now(),
-      });
-    }
-    return { messages };
   });
 
   // Pi skips the pre-settlement boundary when a run is cancelled.
@@ -143,8 +124,7 @@ After goal_finish, give a concise final report. Do not call it merely because on
         {
           type: "custom_message" as const,
           customType: "goal-continuation",
-          content:
-            "Continue making concrete progress toward the active goal. If it is verified complete or requires user input, report that through goal_finish instead.",
+          content: `Active goal: ${JSON.stringify(goal.objective)}\n${goalRules}`,
           display: false,
         },
       ],
