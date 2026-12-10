@@ -14,8 +14,8 @@
 - Start dev servers and other long-running processes in a Rex tab (`rex window new Server --focus=false -c <dir> -- <cmd>`) so I can see and stop them, not as background jobs. Stop any you started before finishing unless I say to keep them.
 - Browser automation runs in its own visible Chrome window, never mine, and must not take focus because I keep working while it runs: launch with `open -g -n -a 'Google Chrome' --args --remote-debugging-port=… --user-data-dir=…`, then drive it with `playwright-cli attach --cdp=http://127.0.0.1:<port>` (it launches nothing itself), and never call `bringToFront()`.
 
-## Commits and pull requests
+## Commits
 
 - Commit only when asked, and never amend or force-push unless asked.
+- Branch names describe the change only, with no username or other prefix.
 - One coherent outcome per commit, with regression tests beside their fix. Titles name the outcome.
-- PR descriptions are plain prose about the business logic: what was happening, why, what the change does, and any tradeoffs left in place.
