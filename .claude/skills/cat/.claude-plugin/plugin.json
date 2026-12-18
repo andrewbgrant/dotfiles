@@ -1,0 +1,6 @@
+{
+  "name": "cat",
+  "version": "0.1.0",
+  "description": "An animated cat above the prompt that reacts to what Claude is doing",
+  "types": "./types/index.d.ts"
+}

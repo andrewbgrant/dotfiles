@@ -1,20 +1,16 @@
-# Code
+# Keep changes small
 
-- These are my defaults; where a repo has an established convention, match it.
-- I read a feature top to bottom and step through it in a debugger, so keep its logic in one place: sequential statements with named intermediate values, no wrappers that only forward a call, and no single-caller helper unless it names a genuinely hard step.
-- Build only for cases that exist: no speculative options, layers, generics or type variants.
-- Keep a feature's data in one or two shapes that pass through its steps unchanged, rather than reshaping it into a new type at each function.
-- Add to the file that owns the concern; a new file needs a new responsibility.
-- Name things for what they hold or do, and spell names out; well-known abbreviations stay.
-- In TypeScript, use `type` over `interface` and `function` declarations for named functions.
-- Add permanent tests only for complex logic, and remove temporary ones before finishing.
+- Start with the smallest change that does what I asked. Extend the code path that already does the job before building a new one beside it.
+- A new file, module, abstraction or option needs a reason the existing code can't meet. "It might be useful" and "it's cleaner" are not reasons.
+- Don't build safeguards, verification layers or fallbacks I didn't ask for. Tell me the risk and what the simple version gives up, and let me decide.
+- Size the diff to the request. If a behavior change is turning into several new files or many hundreds of lines, stop and tell me before writing more.
+- When I say something is over-engineered, redesign it around a simpler idea. Trimming the same design is not a fix.
 
 # Processes
 
-- Make routine decisions and act; ask only before destructive, production or hard-to-undo changes.
 - Start dev servers and other long-running processes in a Rex tab (`rex window new Server --focus=false -c <dir> -- <cmd>`) so I can see and stop them, not as background jobs. Stop any you started before finishing unless I say to keep them.
-- Browser automation runs in its own visible Chrome window, never mine, and must not take focus because I keep working while it runs: launch with `open -g -n -a 'Google Chrome' --args --remote-debugging-port=… --user-data-dir=…`, then drive it with `playwright-cli attach --cdp=http://127.0.0.1:<port>` (it launches nothing itself), and never call `bringToFront()`.
-- Coordinate subagents yourself and come to me only for decisions I have to make. No report files unless I ask.
+- For browser work, follow the `playwright-cli` skill: a separate visible Chrome when we work together, headless when you test alone, never my own Chrome, and never take focus.
+- Use `ast-grep` when a match depends on code structure, and for mechanical rewrites across many files; preview before applying with `-U`.
 
 # Commits and pull requests
 
