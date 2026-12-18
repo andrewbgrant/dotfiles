@@ -3,6 +3,8 @@ tap "homebrew/services"
 tap "incoai/tap"
 tap "nikitabobko/tap"
 tap "shaunsingh/sfmono-nerd-font-ligaturized", "https://github.com/shaunsingh/homebrew-SFMono-Nerd-Font-Ligaturized", trusted: true
+# Code searching, linting, rewriting
+brew "ast-grep"
 # Official Amazon AWS command-line interface
 brew "awscli"
 # Bourne-Again SHell, a UNIX command interpreter
