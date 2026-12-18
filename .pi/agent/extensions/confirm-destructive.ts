@@ -6,6 +6,9 @@ const destructivePatterns = [
 	/\bgit\s[^;&|\n]*\breset\s[^;&|\n]*--hard\b/,
 	/\bgit\s[^;&|\n]*\bclean\s[^;&|\n]*(-[a-zA-Z]*f|--force)/,
 	/\bgit\s[^;&|\n]*\bpush\s([^;&|\n]*\s)?(-[a-zA-Z]*f|--force|\+\S)/,
+	/\bgit\s+(-C\s+\S+\s+)?restore\s/,
+	/\bgit\s[^;&|\n]*\bcheckout\s([^;&|\n]*\s)?--\s/,
+	/\bgit\s[^;&|\n]*\bstash\s+(drop|clear)\b/,
 	/\bgh\s[^;&|\n]*\bpr\s+merge\b/,
 ];
 
