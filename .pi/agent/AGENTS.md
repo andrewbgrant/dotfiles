@@ -7,8 +7,11 @@
 
 # Keep changes small
 
+- Start with the smallest change that does what I asked. Extend the code path that already does the job before building a new one beside it.
 - A new file, module, abstraction or option needs a reason the existing code can't meet. "It might be useful" and "it's cleaner" are not reasons.
 - Don't build safeguards, verification layers or fallbacks I didn't ask for. Tell me the risk and what the simple version gives up, and let me decide.
+- Size the diff to the request. If a behavior change is turning into several new files or many hundreds of lines, stop and tell me before writing more.
+- When I say something is over-engineered, redesign it around a simpler idea. Trimming the same design is not a fix.
 
 # Processes
 
