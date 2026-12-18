@@ -13,7 +13,6 @@ end
 
 return {
 	"stevearc/conform.nvim",
-	event = { "BufWritePre" },
 	cmd = "ConformInfo",
 	keys = {
 		{
@@ -26,8 +25,7 @@ return {
 	},
 	config = function()
 		require("conform").setup({
-			format_on_save = {
-				timeout_ms = 500,
+			default_format_opts = {
 				lsp_format = "fallback",
 			},
 			formatters = {

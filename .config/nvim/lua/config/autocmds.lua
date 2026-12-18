@@ -15,6 +15,17 @@ vim.api.nvim_create_autocmd({ "FocusGained", "TermClose", "TermLeave" }, {
 	end,
 })
 
+-- Create missing parent directories when saving a file
+vim.api.nvim_create_autocmd("BufWritePre", {
+	group = augroup("create_parent_dirs"),
+	callback = function(event)
+		-- Skip URL-style buffers such as oil://
+		if not event.match:match("^%w[%w+.-]*://") then
+			vim.fn.mkdir(vim.fn.fnamemodify(event.match, ":p:h"), "p")
+		end
+	end,
+})
+
 -- Go to last cursor position when opening a file
 vim.api.nvim_create_autocmd("BufReadPost", {
 	group = augroup("last_loc"),
@@ -46,7 +57,7 @@ vim.api.nvim_create_autocmd("FileType", {
 vim.api.nvim_create_autocmd("TextYankPost", {
 	group = augroup("highlight_yank"),
 	callback = function()
-		vim.hl.on_yank()
+		vim.hl.hl_op()
 	end,
 })
 
