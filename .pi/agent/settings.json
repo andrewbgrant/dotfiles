@@ -1,17 +1,18 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.9.0",
-  "defaultProvider": "claude-code",
-  "defaultModel": "claude-opus-5-5",
+  "lastChangelogVersion": "1.10.0",
+  "defaultProvider": "omlx",
+  "defaultModel": "Qwen4-35B-A3B-oQ3e-mtp",
   "defaultThinkingLevel": "medium",
   "packages": [
     "git:github.com/earendil-works/pi-review",
-    "git:github.com/nicobailon/pi-web-access@v0.48.0",
+    "git:github.com/nicobailon/pi-web-access",
     "git:github.com/earendil-works/pi-claude-code"
   ],
   "terminal": {
     "showTerminalProgress": true,
-    "showImages": false
+    "showImages": true,
+    "imageWidthCells": 60
   },
   "defaultTools": [
     "+codemode"
@@ -19,7 +20,7 @@
   "steeringMode": "all",
   "followUpMode": "all",
   "treeFilterMode": "no-tools",
-  "defaultProjectTrust": "always",
+  "defaultProjectTrust": "ask",
   "enabledModels": [
     "claude-code/claude-opus-5-5",
     "claude-code/claude-sonnet-5-5",
@@ -29,37 +30,46 @@
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
   "autocompleteMaxVisible": 10,
-  "theme": "dark",
+  "theme": "spacecowboy",
   "compaction": {
     "modelOverrides": {
       "claude-code/claude-opus-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "claude-code/claude-sonnet-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "claude-code/claude-fable-5-2": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "claude-code/claude-haiku-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "anthropic/claude-opus-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "anthropic/claude-sonnet-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "anthropic/claude-fable-5-2": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
       },
       "anthropic/claude-haiku-5-5": {
-        "reserveTokens": 200000
+        "reserveTokens": 600000
+      },
+      "omlx/Qwen4-35B-A3B-oQ3e-mtp": {
+        "reserveTokens": 648576
       }
-    }
+    },
+    "enabled": true
   },
   "cacheWarming": "streaming",
   "extensionChangelogVersions": {
-    "{\"source\":\"git:github.com/nicobailon/pi-web-access@v0.48.0\",\"scope\":\"user\"}": "0.48.0"
-  }
+    "{\"source\":\"git:github.com/nicobailon/pi-web-access@v0.48.0\",\"scope\":\"user\"}": "0.48.0",
+    "{\"source\":\"git:github.com/nicobailon/pi-web-access\",\"scope\":\"user\"}": "0.49.0"
+  },
+  "radiusIntroShown": true,
+  "quietStartup": "header",
+  "transport": "auto",
+  "sessionShareDestination": "auto"
 }

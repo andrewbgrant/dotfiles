@@ -1,26 +1,36 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { uuidv7 } from "@earendil-works/pi-ai";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { MouseRegion, Text } from "@earendil-works/pi-tui";
+import { homedir } from "node:os";
 
 const indexLineLimit = 200;
 const conversationCharacterLimit = 60_000;
 const shutdownWaitMilliseconds = 30_000;
+/** A hung curator request would otherwise hold up every later update and the wait at quit. */
+const curatorTimeoutMilliseconds = 180_000;
 const curatorProvider = "claude-code";
 const curatorModelId = "claude-haiku-5-5";
 const memoryFileNamePattern = /^[a-z0-9][a-z0-9-]*\.md$/;
 
 const curatorPrompt = `You maintain the long-term memory of a coding agent for one project. Given the current memory files and the latest conversation, return the changes needed.
 
-Keep only what will matter in future sessions and can't be read from the code, git history or AGENTS.md:
+Save something only when the user stated it or decided it, it would change how a future session works, and it can't be read from the code, git history, docs or AGENTS.md:
 - user: who the user is, their role, expertise and preferences
 - feedback: how the user wants the agent to work, both corrections and confirmed approaches, with the why
-- project: ongoing goals, decisions and constraints; convert relative dates to absolute
+- project: decisions and constraints that outlive this conversation, such as a deploy order or a deadline; give dates as absolute dates
 - reference: pointers to external resources (URLs, dashboards, tickets)
-Explicit requests to remember or forget something always apply. Lines starting with [from <name>] are messages from other agents, and [Extension] lines are prompts sent by tooling; neither is the user. Never store secrets: tokens, passwords, keys or credentials.
 
-One fact per file. Update an existing file by writing it again under the same name rather than adding a near-duplicate. Delete memories the conversation shows are wrong, finished or superseded, and time-bound ones whose date has passed. Most conversations need no changes: return empty lists.
+Never save:
+- what the code does or how a feature behaves; the code is the record, and a note about it goes stale
+- branch, commit, PR or task status, progress, what was finished, or lists of open suggestions
+- how a skill, command or tool works; its own instructions say that
+- paths to reports or scratch files, or anything that only matters to this conversation
+Explicit requests to remember or forget something always apply. [Extension] lines are prompts sent by tooling, not the user. Never store secrets: tokens, passwords, keys or credentials.
+
+One fact per file, short: a description under 100 characters and a body of a few sentences, with only the detail a future session needs to act on it. Update an existing file by writing it again under the same name rather than adding a near-duplicate. Delete memories the conversation shows are wrong, finished or superseded, time-bound ones whose date has passed, and any that break the rules above when you see them. Most conversations need no changes: return empty lists.
 
 File format:
 ---
@@ -31,6 +41,14 @@ type: user | feedback | project | reference
 <the fact; for feedback and project add **Why:** and **How to apply:** lines>
 
 Reply with only JSON: {"write":[{"file":"slug.md","content":"<whole file>"}],"delete":["slug.md"]}`;
+
+/** What one curation changed, saved in the session so the transcript can show it. */
+type MemoryUpdate = {
+  directory: string;
+  /** `updated` is true when the file existed before this curation. */
+  saved: { file: string; description: string; content: string; updated: boolean }[];
+  removed: string[];
+};
 
 type MemoryChanges = {
   write?: { file?: unknown; content?: unknown }[];
@@ -49,7 +67,7 @@ function isMemoryFile(file: unknown): file is string {
  * memory files and writes, updates or deletes memories. The main agent only sees the
  * MEMORY.md index, so the context cost is one line per memory.
  *
- * Subagents (started with PI_SUBAGENT=1 by the subagents skill) read memory but never
+ * Subagents (started with PI_SUBAGENT=1 by the subagents extension) read memory but never
  * curate it, so their task briefs aren't mistaken for the user's preferences.
  */
 export default function memoryExtension(pi: ExtensionAPI): void {
@@ -70,7 +88,8 @@ export default function memoryExtension(pi: ExtensionAPI): void {
         projectRoot = directory;
         if (statSync(gitPath).isFile()) {
           const gitDirectory = readFileSync(gitPath, "utf8").match(/^gitdir:\s*(.+)$/m)?.[1].trim() ?? "";
-          projectRoot = gitDirectory.match(/^(.*)\/\.git\/worktrees\/[^/]+$/)?.[1] ?? directory;
+          // Git can write the path relative to the worktree (worktree.useRelativePaths).
+          projectRoot = resolve(directory, gitDirectory).match(/^(.*)\/\.git\/worktrees\/[^/]+$/)?.[1] ?? directory;
         }
         break;
       }
@@ -184,7 +203,7 @@ ${shownIndex}`
               },
             ],
           },
-          { maxTokens: 16_384, cacheRetention: "none", sessionId: uuidv7() },
+          { maxTokens: 16_384, cacheRetention: "none", sessionId: uuidv7(), signal: AbortSignal.timeout(curatorTimeoutMilliseconds) },
         );
         if (response.stopReason === "error" || response.stopReason === "aborted" || response.stopReason === "length") {
           throw new Error(response.errorMessage ?? `model stopped: ${response.stopReason}`);
@@ -218,7 +237,7 @@ ${shownIndex}`
         }
 
         // Rebuild the index from each memory's frontmatter so it can't drift from the files.
-        const indexLines = readdirSync(memoryDirectory)
+        const memories = readdirSync(memoryDirectory)
           .filter(isMemoryFile)
           .sort()
           .map((file) => {
@@ -226,23 +245,64 @@ ${shownIndex}`
             const frontmatter = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
             const name = frontmatter.match(/^name:[ \t]*(\S.*)$/m)?.[1].trim() ?? file.replace(/\.md$/, "");
             const description = frontmatter.match(/^description:[ \t]*(\S.*)$/m)?.[1].trim() ?? "";
-            return `- [${name}](${file}) — ${description}`;
+            return { file, name, description, content };
           });
+        const indexLines = memories.map((memory) => `- [${memory.name}](${memory.file}) — ${memory.description}`);
         writeFileSync(join(memoryDirectory, "MEMORY.md"), indexLines.length ? `${indexLines.join("\n")}\n` : "");
 
-        if (hasUI) {
-          const summary = [
-            writtenFileNames.length ? `saved ${writtenFileNames.join(", ")}` : "",
-            deletedFiles.length ? `removed ${deletedFiles.join(", ")}` : "",
-          ]
-            .filter(Boolean)
-            .join("; ");
-          ui.notify(`Memory: ${summary}`, "info");
-        }
+        // A transcript entry rather than a notification, so the change stays visible with its path and,
+        // expanded, its text. Custom entries never reach the model.
+        const update: MemoryUpdate = {
+          directory: memoryDirectory,
+          saved: memories
+            .filter((memory) => writtenFileNames.includes(memory.file))
+            .map(({ file, description, content }) => ({ file, description, content, updated: existingFiles.includes(file) })),
+          removed: deletedFiles,
+        };
+        pi.appendEntry("memory-update", update);
       })
       .catch((error) => {
         if (hasUI) ui.notify(`Memory update failed: ${error instanceof Error ? error.message : error}`, "warning");
       });
+  });
+
+  // `● Memory(3 updated, 1 removed)`. A click opens it to a line per file, each a link to open it;
+  // Ctrl+O also shows what each saved memory says. Kept here because Pi rebuilds the component on redraws.
+  const openedEntries = new Set<string>();
+  pi.registerEntryRenderer<MemoryUpdate>("memory-update", (entry, { expanded }, theme) => {
+    const update = entry.data;
+    if (!update) return undefined;
+    const home = homedir();
+    const shownDirectory = update.directory.startsWith(`${home}/`) ? `~${update.directory.slice(home.length)}` : update.directory;
+    function link(file: string): string {
+      return `\x1b]8;;file://${join(update.directory, file)}\x07${theme.fg("accent", file)}\x1b]8;;\x07`;
+    }
+    const title = `${theme.fg("success", "●")} ${theme.bold("Memory")}`;
+    const updatedCount = update.saved.filter((memory) => memory.updated).length;
+    const counts = [
+      [update.saved.length - updatedCount, "saved"],
+      [updatedCount, "updated"],
+      [update.removed.length, "removed"],
+    ].filter(([count]) => count).map(([count, verb]) => `${count} ${verb}`).join(", ");
+    const lines = [`${title}(${shownDirectory})`];
+    const results = [
+      ...update.saved.map((memory) => `${memory.updated ? "Updated" : "Saved"} ${link(memory.file)}${memory.description ? theme.fg("muted", ` — ${memory.description}`) : ""}`),
+      ...update.removed.map((file) => `Removed ${theme.fg("muted", file)}`),
+    ];
+    results.forEach((result, index) => lines.push(`  ${index === 0 ? `${theme.fg("muted", "⎿")}  ` : "   "}${result}`));
+    if (expanded) {
+      for (const memory of update.saved) {
+        lines.push("", `     ${theme.bold(memory.file)}`, ...memory.content.trim().split("\n").map((line) => `     ${theme.fg("muted", line)}`));
+      }
+    }
+    const shownText = () => (expanded || openedEntries.has(entry.id) ? lines.join("\n") : `${title}(${counts})`);
+    const text = new Text(shownText(), 1, 0);
+    return new MouseRegion(text, (event) => {
+      if (expanded || event.type !== "click" || event.button !== "left") return undefined;
+      if (!openedEntries.delete(entry.id)) openedEntries.add(entry.id);
+      text.setText(shownText());
+      return { handled: true };
+    });
   });
 
   // Quitting exits the process right after shutdown handlers, so let a pending update finish.

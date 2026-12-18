@@ -7,8 +7,12 @@ type GoalState = {
   reason?: string;
 };
 
+/** A goal that never calls goal_finish would otherwise continue, and cost, without end. */
+const maximumContinuations = 50;
+
 export default function goalExtension(pi: ExtensionAPI): void {
   let goal: GoalState | undefined;
+  let continuationCount = 0;
 
   // Sent with the goal and restated at each continuation, so it survives compaction
   // without editing earlier turns (which would invalidate replayed thinking blocks).
@@ -31,6 +35,7 @@ After goal_finish, give a concise final report. Do not call it merely because on
 
   function restore(ctx: ExtensionContext): void {
     goal = undefined;
+    continuationCount = 0;
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type === "custom" && entry.customType === "goal-state") {
         goal = entry.data as GoalState | undefined;
@@ -39,7 +44,16 @@ After goal_finish, give a concise final report. Do not call it merely because on
     updateUI(ctx);
   }
 
-  pi.on("session_start", (_event, ctx) => restore(ctx));
+  pi.on("session_start", (_event, ctx) => {
+    restore(ctx);
+    // A goal saved as active was cut off by a quit, crash or reload. Resuming it on the next
+    // unrelated message would be a surprise, so it waits to be set again.
+    if (goal?.status === "active") {
+      goal = { ...goal, status: "stopped", reason: "Interrupted when Pi last closed. Set the goal again to resume." };
+      // Saved, so /tree reading the branch again doesn't bring the goal back.
+      save(ctx);
+    }
+  });
   pi.on("session_tree", (_event, ctx) => restore(ctx));
 
   pi.registerCommand("goal", {
@@ -57,11 +71,13 @@ After goal_finish, give a concise final report. Do not call it merely because on
         return;
       }
       if (objective === "stop") {
-        if (goal?.status === "active") {
-          goal = { ...goal, status: "stopped", reason: "Stopped by user." };
-          save(ctx);
-          ctx.abort();
+        if (goal?.status !== "active") {
+          ctx.ui.notify("No active goal to stop.", "info");
+          return;
         }
+        goal = { ...goal, status: "stopped", reason: "Stopped by user." };
+        save(ctx);
+        ctx.abort();
         return;
       }
       if (!ctx.isIdle()) {
@@ -69,6 +85,7 @@ After goal_finish, give a concise final report. Do not call it merely because on
         return;
       }
       goal = { objective, status: "active" };
+      continuationCount = 0;
       save(ctx);
       pi.sendUserMessage(`Work toward this goal: ${objective}\n\n${goalRules}`);
     },
@@ -118,6 +135,16 @@ After goal_finish, give a concise final report. Do not call it merely because on
       return;
     }
     if (event.continue || event.context.pendingMessages.length > 0) return;
+    if (continuationCount >= maximumContinuations) {
+      goal = {
+        ...goal,
+        status: "stopped",
+        reason: `Stopped after ${maximumContinuations} continuations without goal_finish. Set the goal again to keep going.`,
+      };
+      save(ctx);
+      return;
+    }
+    continuationCount++;
     return {
       entries: [
         ...event.entries,

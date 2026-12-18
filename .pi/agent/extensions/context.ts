@@ -1,11 +1,13 @@
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type ExtensionAPI, type ExtensionContext, getAgentDir, SettingsManager, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Color, okhslColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 const mapColumns = 16;
 const mapRows = 16;
 const charactersPerToken = 4;
 const tokensPerImage = 1200;
-const defaultReserveTokens = 16_384;
+const compactLimitEntry = "autocompact-limit";
 
 type Chunk = { title: string; text: string; tokens: number };
 
@@ -43,8 +45,75 @@ export default function contextExtension(pi: ExtensionAPI): void {
 	// Between runs Pi reports its base prompt, without sections extensions add for each run
 	// (such as memory), so keep the prompt the last turn actually sent.
 	let lastSentSystemPrompt: string | undefined;
-	pi.on("session_start", () => {
+	pi.on("session_start", (_event, ctx) => {
 		lastSentSystemPrompt = undefined;
+		for (const entry of ctx.sessionManager.getEntries()) {
+			if (entry.type === "custom" && entry.customType === compactLimitEntry) sessionCompactLimit = (entry.data as { tokens?: number }).tokens;
+		}
+	});
+
+	// Pi has no per-session compaction setting, so this patches the method it asks before compacting.
+	// It is undone at shutdown. A model whose window is within the limit keeps its own setting.
+	let sessionCompactLimit: number | undefined;
+	const settingsPrototype = SettingsManager.prototype;
+	const savedReserveTokens = settingsPrototype.getCompactionReserveTokens;
+	settingsPrototype.getCompactionReserveTokens = function (model) {
+		const contextWindow = (model as ExtensionContext["model"])?.contextWindow ?? 0;
+		if (sessionCompactLimit !== undefined && sessionCompactLimit < contextWindow) return contextWindow - sessionCompactLimit;
+		return savedReserveTokens.call(this, model);
+	};
+	pi.on("session_shutdown", () => {
+		settingsPrototype.getCompactionReserveTokens = savedReserveTokens;
+	});
+
+	function getReserveTokens(ctx: ExtensionContext): number {
+		return SettingsManager.inMemory(pi.getSettings()).getCompactionReserveTokens(ctx.model);
+	}
+
+	pi.registerCommand("autocompact", {
+		description: "Set when auto-compaction starts: /autocompact 400k (this session), 400k global, or reset",
+		handler: async (args, ctx) => {
+			const contextWindow = ctx.model?.contextWindow ?? 0;
+			const [amount = "", scope, ...extra] = args.trim().toLowerCase().split(/\s+/);
+			const showLimit = () =>
+				ctx.ui.notify(`Auto-compact starts at ${formatTokens(contextWindow - getReserveTokens(ctx))} of ${formatTokens(contextWindow)} tokens (${sessionCompactLimit === undefined ? "global setting" : "this session"}).`, "info");
+			if (!amount) return showLimit();
+			if (amount === "reset" && !scope) {
+				sessionCompactLimit = undefined;
+				pi.appendEntry(compactLimitEntry, {});
+				return showLimit();
+			}
+			const match = amount.match(/^(\d+(?:\.\d+)?)([km]?)$/);
+			const tokens = match ? Math.round(Number(match[1]) * (match[2] === "m" ? 1_000_000 : match[2] === "k" ? 1000 : 1)) : 0;
+			if (!match || extra.length || (scope && scope !== "global")) {
+				ctx.ui.notify("Usage: /autocompact 400k, /autocompact 400k global, or /autocompact reset", "error");
+				return;
+			}
+			// Compaction keeps the last 20k tokens, so a lower limit (or 400 typed for 400k) would compact after every reply.
+			if (tokens < 50_000 || tokens >= contextWindow) {
+				ctx.ui.notify(`Choose a limit from 50k to under ${formatTokens(contextWindow)} tokens.`, "error");
+				return;
+			}
+			if (!scope) {
+				sessionCompactLimit = tokens;
+				pi.appendEntry(compactLimitEntry, { tokens });
+				return showLimit();
+			}
+
+			// Pi stores the space to leave free, so each model's value depends on its window.
+			const path = join(getAgentDir(), "settings.json");
+			const settings = JSON.parse(readFileSync(path, "utf8"));
+			const overrides = ((settings.compaction ??= {}).modelOverrides ??= {});
+			for (const key of new Set([...Object.keys(overrides), `${ctx.model?.provider}/${ctx.model?.id}`])) {
+				const slash = key.indexOf("/");
+				const window = ctx.modelRegistry.find(key.slice(0, slash), key.slice(slash + 1))?.contextWindow ?? 0;
+				if (window > tokens) overrides[key] = { ...overrides[key], reserveTokens: window - tokens };
+			}
+			writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+			if (sessionCompactLimit !== undefined) pi.appendEntry(compactLimitEntry, {});
+			ctx.ui.notify(`Auto-compact now starts at ${formatTokens(tokens)} tokens in every session. Other open sessions need /reload.`, "info");
+			await ctx.reload();
+		},
 	});
 	pi.on("turn_start", (_event, ctx) => {
 		lastSentSystemPrompt = ctx.getSystemPrompt();
@@ -143,11 +212,10 @@ export default function contextExtension(pi: ExtensionAPI): void {
 			const estimatedTotal = mapped.reduce((sum, category) => sum + category.tokens, 0);
 			const usage = ctx.getContextUsage();
 			const contextWindow = usage?.contextWindow ?? ctx.model?.contextWindow ?? 200_000;
-			const usedTokens = usage?.tokens ?? estimatedTotal;
-			const settings = pi.getSettings();
-			const modelKey = `${ctx.model?.provider}/${ctx.model?.id}`;
-			const reserveTokens =
-				settings.compaction?.modelOverrides?.[modelKey]?.reserveTokens ?? settings.compaction?.reserveTokens ?? defaultReserveTokens;
+			// Pi reports no count (or 0) until the first reply of a session; the estimate stands in, marked with ~.
+			const providerTokens = usage?.tokens || undefined;
+			const usedTokens = providerTokens ?? estimatedTotal;
+			const reserveTokens = getReserveTokens(ctx);
 			// Zoom fits the map to what's used, with some headroom, rounded up to two significant digits.
 			const withHeadroom = estimatedTotal * 1.15;
 			const magnitude = 10 ** Math.max(0, Math.floor(Math.log10(withHeadroom)) - 1);
@@ -193,6 +261,7 @@ export default function contextExtension(pi: ExtensionAPI): void {
 						const icon = paint(category, category.child ? "•" : "■");
 						legend.push(legendLine(index === selected, icon, category.label, category.tokens, category.child ? "  " : ""));
 					});
+					legend.push(theme.bold(legendLine(false, " ", "Total Used", estimatedTotal, "")));
 					legend.push(legendLine(false, theme.fg("dim", "⛝"), "Auto-Compact Buffer", reserveTokens, ""));
 					legend.push(legendLine(false, theme.fg("dim", "⛶"), "Free Space", freeTokens, ""));
 					legend.push("", theme.bold("Map:"));
@@ -200,7 +269,7 @@ export default function contextExtension(pi: ExtensionAPI): void {
 					legend.push(`  ⛶ - Block Size: ${formatTokens(cellTokens)} (${formatPercent(cellTokens, contextWindow)})`);
 
 					const title = theme.bold("Context Usage") + (zoomed ? theme.fg("muted", ` · Zoom ${formatTokens(contextWindow)} → ${formatTokens(zoomedScale)}`) : "");
-					const summary = theme.fg("muted", `${ctx.model?.id ?? "no model"} · ${formatTokens(usedTokens)}/${formatTokens(contextWindow)} (${formatPercent(usedTokens, contextWindow)})`);
+					const summary = theme.fg("muted", `${ctx.model?.id ?? "no model"} · ${providerTokens ? "" : "~"}${formatTokens(usedTokens)}/${formatTokens(contextWindow)} (${formatPercent(usedTokens, contextWindow)})`);
 					const gap = Math.max(2, width - 4 - visibleWidth(title) - visibleWidth(summary));
 					const mapWidth = visibleWidth(mapLines[0]);
 					const lines = ["", `  ${title}${" ".repeat(gap)}${summary}`, ""];

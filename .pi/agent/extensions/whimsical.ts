@@ -1,4 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const messages = [
   // Short
@@ -634,12 +635,82 @@ function pickRandom(): string {
   return messages[Math.floor(Math.random() * messages.length)]!;
 }
 
+// Claude Code's twinkling star.
+const starFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+
+function formatElapsed(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function formatTokens(tokens: number): string {
+  return tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(1)}k`;
+}
+
+/**
+ * Tokens a streaming reply has produced so far, estimated at four characters a token as Claude Code
+ * does: providers report output usage only when a message ends.
+ */
+function streamedTokens(message: AssistantMessage): number {
+  const characters = message.content
+    .map((part) => (part.type === "text" ? part.text : part.type === "thinking" ? part.thinking : part.type === "toolCall" ? JSON.stringify(part.arguments) : ""))
+    .join("").length;
+  return Math.round(characters / 4);
+}
+
+/**
+ * The working line as Claude Code draws it while a run goes on:
+ * `✻ Galumphing… (2m 3s · ↓ 5.6k tokens · thinking)`, the word kept for the whole run.
+ */
 export default function (pi: ExtensionAPI) {
-  pi.on("turn_start", async (_event, ctx) => {
-    ctx.ui.setWorkingMessage(pickRandom());
+  let word = "";
+  let startedAt = 0;
+  let finishedTokens = 0;
+  let streaming: AssistantMessage | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  function showStatus(ctx: ExtensionContext): void {
+    const tokens = finishedTokens + (streaming ? streamedTokens(streaming) : 0);
+    const thinking = streaming?.content.at(-1)?.type === "thinking";
+    const details = [formatElapsed(Date.now() - startedAt), ...(tokens ? [`↓ ${formatTokens(tokens)} tokens`] : []), ...(thinking ? ["thinking"] : [])];
+    ctx.ui.setWorkingMessage(`${ctx.ui.theme.fg("syntaxString", word)} ${ctx.ui.theme.fg("muted", `(${details.join(" · ")})`)}`);
+  }
+
+  // A retry or a queued message continues the run after agent_end, so the run ends at agent_settled.
+  pi.on("agent_start", async (_event, ctx) => {
+    if (timer) return;
+    word = pickRandom().replace(/\.\.\.$/, "…");
+    startedAt = Date.now();
+    finishedTokens = 0;
+    streaming = undefined;
+    ctx.ui.setWorkingIndicator({ frames: starFrames.map((frame) => ctx.ui.theme.fg("syntaxString", frame)), intervalMs: 120 });
+    showStatus(ctx);
+    timer = setInterval(() => showStatus(ctx), 1000);
   });
 
-  pi.on("turn_end", async (_event, ctx) => {
-    ctx.ui.setWorkingMessage(); // Reset for next time
+  pi.on("message_update", async (event, ctx) => {
+    if (event.message.role !== "assistant") return;
+    streaming = event.message;
+    showStatus(ctx);
+  });
+
+  pi.on("message_end", async (event, ctx) => {
+    if (event.message.role !== "assistant") return;
+    finishedTokens += event.message.usage?.output || streamedTokens(event.message);
+    streaming = undefined;
+    showStatus(ctx);
+  });
+
+  pi.on("agent_settled", async (_event, ctx) => {
+    clearInterval(timer);
+    timer = undefined;
+    ctx.ui.setWorkingMessage();
+    ctx.ui.setWorkingIndicator();
+  });
+
+  // A reload or session switch replaces this instance, whose context then goes stale.
+  pi.on("session_shutdown", async () => {
+    clearInterval(timer);
+    timer = undefined;
   });
 }

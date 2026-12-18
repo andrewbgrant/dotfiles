@@ -1,31 +1,33 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { homedir } from "node:os";
 import { isAbsolute, relative } from "node:path";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 
-// The subagents skill drives other agents through rex in bash; these calls read as conversation, not shell noise.
+/** Pi's own tools, whose progress clean-tui hides; other tools' progress can ask something of the user. */
+export const builtInTools = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls", "codemode"]);
+
+// Subagent tool calls read as conversation, not tool noise, so they stay visible in a collapsed group.
+/** A path as short as it can be read: relative inside the working folder, else from ~, else absolute. */
+export function displayPath(path: string, cwd: string): string {
+	if (!isAbsolute(path)) return path;
+	const fromCwd = relative(cwd, path);
+	if (!fromCwd.startsWith("..")) return fromCwd;
+	const home = homedir();
+	return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
 export function subagentRows(name: string, args: unknown): { label: string; detail: string }[] {
-	const command = (args as { command?: unknown } | undefined)?.command;
-	if (name !== "bash" || typeof command !== "string") return [];
-	const spawns = [...command.matchAll(/rex window new ["']?([\w-]+)["']?[\s\S]*?--\s+(?:env\s+(?:\w+=\S+\s+)*)?pi\b/g)];
-	if (spawns.length) {
-		return spawns.map((spawn, index) => {
-			const brief = command.slice(spawn.index, spawns[index + 1]?.index);
-			return { label: `⏵ ${spawn[1]}`, detail: brief.match(/Task:\s*([^\n"]*)/)?.[1] ?? "" };
-		});
-	}
-	const sent = command.match(/rex send -[wb] (\S+) (["'])(?:\[from [^\]]*\] )?([\s\S]*?)\2 && rex send-key/);
-	if (sent) return [{ label: `→ ${sent[1].startsWith("block:") ? "orchestrator" : sent[1]}`, detail: sent[3] }];
+	const values = args as { name?: unknown; task?: unknown; message?: unknown } | undefined;
+	const subagent = typeof values?.name === "string" ? values.name : "";
+	if (name === "subagent_start") return [{ label: `⏵ ${subagent}`, detail: String(values?.task ?? "") }];
+	if (name === "subagent_send") return [{ label: `→ ${subagent}`, detail: String(values?.message ?? "") }];
+	if (name === "subagent_stop") return [{ label: `■ ${subagent}`, detail: "stopped" }];
 	return [];
 }
 
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		ctx.ui.setHiddenThinkingLabel("");
-	});
-
-	// Messages other agents type into this pane arrive as user messages; mark them as theirs.
-	pi.registerMarkdownTransformer((markdown) => markdown.replace(/^\[from ([\w-]+)\] /, "**← $1** "), {
-		messageTypes: ["user"],
 	});
 
 	pi.registerToolRenderer((name, next) => {
@@ -44,7 +46,7 @@ export default function (pi: ExtensionAPI) {
 				}
 
 				if (context.expanded) {
-					return new Text(`${name} ${JSON.stringify(args)}`, 0, 0);
+					return new Text(`${name}\n${JSON.stringify(args, null, 2)}`, 0, 0);
 				}
 
 				const pending = context.isPartial;
@@ -59,7 +61,7 @@ export default function (pi: ExtensionAPI) {
 				const value = values?.path ?? values?.file_path ?? values?.command ?? values?.pattern ?? code ?? "";
 				let detail = typeof value === "string" ? value : "";
 				if ((values?.path || values?.file_path) && isAbsolute(detail)) {
-					detail = relative(context.cwd, detail);
+					detail = displayPath(detail, context.cwd);
 				}
 				const subagents = subagentRows(name, args);
 				const rows = subagents.length
@@ -79,16 +81,18 @@ export default function (pi: ExtensionAPI) {
 			},
 			renderResult(result, options, theme, context) {
 				const compact = !options.expanded;
+				// A running tool from a package may need the user, such as web_search's link to open its curator.
+				const showProgress = compact && options.isPartial && !builtInTools.has(name);
 				// Finish native renderer lifecycle work (such as shell timers) after switching views.
-				if (original?.renderResult && (!compact || context.state.compactOutputResult)) {
+				if (original?.renderResult && (!compact || showProgress || context.state.compactOutputResult)) {
 					const component = original.renderResult(result, options, theme, {
 						...context,
 						lastComponent: context.state.compactOutputResult,
 					});
 					context.state.compactOutputResult = component;
-					if (!compact) return component;
+					if (!compact || showProgress) return component;
 				}
-				if (compact && !context.isError) return new Text("", 0, 0);
+				if (compact && !context.isError && !showProgress) return new Text("", 0, 0);
 
 				const output = result.content
 					.filter((block) => block.type === "text")

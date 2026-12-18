@@ -34,6 +34,6 @@ Don't commit. Finish with what you changed in each area and why, the line count 
 
 1. Map the codebase: its features and modules, with their sizes and how they connect. Rank areas by how much simpler they would get, using the longest files and functions, the deepest call chains, the most types for the same data, and the most churn in `git log`. Skip generated, vendored and third-party code.
 2. Create a branch named for the sweep, such as `simplify-codebase`, unless I'm already on one for it.
-3. Work through the areas from the top of the ranking, each as the steps above describe. When `$REX_BLOCK` is set, give independent areas to subagents (subagents skill), one area each, telling each which files it owns and that it must not commit. Each needs a fresh context for its own area anyway.
+3. Work through the areas from the top of the ranking, each as the steps above describe. Give independent areas to subagents (the `subagent_start` tool), one area each, telling each which files it owns and that it must not commit. Each needs a fresh context for its own area anyway.
 4. Run the checks and commit each area separately, one commit per area with a title that names what got simpler, so I can review or revert any one of them. Typing `repo` is my request to commit on that branch; push nothing.
 5. Stop when the remaining areas would only get marginally simpler. Finish with the commits in order, the line count before and after for each, and the areas you skipped and why.

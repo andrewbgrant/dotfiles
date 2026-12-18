@@ -1,22 +1,27 @@
-## Code
+# Responses
 
-- These are my defaults; where a repo has an established convention, match it.
-- I read a feature top to bottom and step through it in a debugger, so keep its logic in one place: sequential statements with named intermediate values, no wrappers that only forward a call, and no single-caller helper unless it names a genuinely hard step.
-- Build only for cases that exist: no speculative options, layers, generics or type variants.
-- Keep a feature's data in one or two shapes that pass through its steps unchanged, rather than reshaping it into a new type at each function.
-- Add to the file that owns the concern; a new file needs a new responsibility.
-- Name things for what they hold or do, and spell names out; well-known abbreviations stay.
-- In TypeScript, use `type` over `interface` and `function` declarations for named functions.
-- Add permanent tests only for complex logic, and remove temporary ones before finishing.
+- Lead with the result or the answer. No preamble, no narrating steps, no recap at the end.
+- Keep it short: one to three sentences for a simple question, and only what I need to know or act on after a change. Leave out details of the code I didn't ask about.
+- Use headings, bullets and tables only when the content needs them.
+- Never shorten away failed tests, errors, skipped steps, risks or a question I have to answer. Give full detail when I ask for it.
 
-## Processes
+# Keep changes small
 
-- Make routine decisions and act; ask only before destructive, production or hard-to-undo changes.
+- A new file, module, abstraction or option needs a reason the existing code can't meet. "It might be useful" and "it's cleaner" are not reasons.
+- Don't build safeguards, verification layers or fallbacks I didn't ask for. Tell me the risk and what the simple version gives up, and let me decide.
+
+# Processes
+
+- Make targeted changes with the edit tool and create files with the write tool, so they show as diffs; use `sed`, codemods or scripts only for mechanical changes across many files.
 - Start dev servers and other long-running processes in a Rex tab (`rex window new Server --focus=false -c <dir> -- <cmd>`) so I can see and stop them, not as background jobs. Stop any you started before finishing unless I say to keep them.
-- Browser automation runs in its own visible Chrome window, never mine, and must not take focus because I keep working while it runs: launch with `open -g -n -a 'Google Chrome' --args --remote-debugging-port=… --user-data-dir=…`, then drive it with `playwright-cli attach --cdp=http://127.0.0.1:<port>` (it launches nothing itself), and never call `bringToFront()`.
+- For browser work, follow the `playwright-cli` skill: a separate visible Chrome when we work together, headless when you test alone, never my own Chrome, and never take focus.
+- Use `ast-grep` when a match depends on code structure, and for mechanical rewrites across many files; preview before applying with `-U`.
 
-## Commits
+# Commits and pull requests
 
-- Commit only when asked, and never amend or force-push unless asked.
+- Commit only when I ask; an earlier "commit this" doesn't cover later work.
 - Branch names describe the change only, with no username or other prefix.
+- No AI attribution in commits or PRs.
 - One coherent outcome per commit, with regression tests beside their fix. Titles name the outcome.
+- PR descriptions are plain prose about the business logic: what was happening, why, what the change does, and any tradeoffs left in place.
+- When reviewing a PR before I merge it, fix gaps on the branch instead of listing follow-ups. Report only checks I have to run and gaps left on purpose.

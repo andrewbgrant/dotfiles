@@ -142,3 +142,22 @@ test("restores branch state and restates the goal in each continuation", async (
   await h.event("session_start");
   expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
 });
+
+test("a goal saved as active comes back stopped, so it doesn't resume on an unrelated message", async () => {
+  const h = await harness();
+  await h.command("Fix tests");
+  await h.event("session_start", { reason: "resume" });
+  expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
+  await h.event("session_tree");
+  expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
+  await h.command("");
+  expect(h.notices.at(-1)[0]).toContain("Goal (stopped)");
+});
+
+test("stops a goal that keeps continuing without goal_finish", async () => {
+  const h = await harness();
+  await h.command("Fix tests");
+  for (let i = 0; i < 50; i++) expect((await h.event("agent_before_settle", boundary())).continue).toBe(true);
+  expect(await h.event("agent_before_settle", boundary())).toBeUndefined();
+  expect(h.entries.at(-1).data.status).toBe("stopped");
+});

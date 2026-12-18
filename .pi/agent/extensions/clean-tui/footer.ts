@@ -27,12 +27,20 @@ type PullRequestState = {
 	review?: "approved" | "changes requested" | "review needed";
 };
 
+/** Tokens per second for the latest reply; the prompt rate is only known when the server reports it. */
+type Speed = { prompt?: number; output?: number };
+
+/** Below these sizes a rate measures request overhead or buffering, so the previous reading stays. */
+const minimumPromptTokens = 200;
+const minimumOutputTokens = 10;
+const minimumOutputMilliseconds = 500;
+
 type CheckRollupItem = { status?: string; conclusion?: string; state?: string };
 
 /**
  * A two-line footer in the style of Claude Code's:
- *   dotfiles  main ↑2 ~3 +40 -12  claude-opus-5-5 • medium
- *   $0.42 · 12% of 1M context · PR #74 open · checks ✓ · approved
+ *   main ↑2 ~3 +40 -12  prompt 464 · 51 tok/s  opus-5.5
+ *   12% of 1M context · PR #74 open · checks ✓ · approved
  * Git state refreshes every 30 seconds and after each run; the PR comes from `gh`.
  */
 export default function footer(pi: ExtensionAPI): void {
@@ -40,12 +48,20 @@ export default function footer(pi: ExtensionAPI): void {
 	let pullRequest: PullRequestState | undefined;
 	let refreshCount = 0;
 	let refreshing = false;
+	/** A refresh asked for while one runs; the PR flag sticks if any request wanted it. */
+	let queuedRefresh: { ctx: ExtensionContext; includePullRequest: boolean } | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let requestRender = () => {};
-	let costCache = { entryCount: -1, cost: 0 };
+	let speed: Speed = {};
+	/** Rates the server sent with the reply being streamed, as oMLX does in its usage. */
+	let reportedSpeed: Speed = {};
+	let firstOutputAt: number | undefined;
 
 	async function refresh(ctx: ExtensionContext, includePullRequest: boolean): Promise<void> {
-		if (refreshing) return;
+		if (refreshing) {
+			queuedRefresh = { ctx, includePullRequest: includePullRequest || (queuedRefresh?.includePullRequest ?? false) };
+			return;
+		}
 		refreshing = true;
 		try {
 			const cwd = ctx.cwd;
@@ -89,17 +105,22 @@ export default function footer(pi: ExtensionAPI): void {
 					["pr", "view", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup"],
 					{ cwd, timeout: 10_000 },
 				).catch(() => undefined);
-				if (!view) {
+				let data: {
+					number: number;
+					url: string;
+					state: string;
+					isDraft: boolean;
+					reviewDecision: string;
+					statusCheckRollup: CheckRollupItem[] | null;
+				} | undefined;
+				try {
+					data = view ? JSON.parse(view.stdout) : undefined;
+				} catch {
+					data = undefined;
+				}
+				if (!data) {
 					pullRequest = undefined;
 				} else {
-					const data = JSON.parse(view.stdout) as {
-						number: number;
-						url: string;
-						state: string;
-						isDraft: boolean;
-						reviewDecision: string;
-						statusCheckRollup: CheckRollupItem[] | null;
-					};
 					const checks = data.statusCheckRollup ?? [];
 					// Check runs report status and conclusion; commit statuses report state.
 					const outcomes = checks.map((check) => (check.conclusion || check.state || check.status || "").toUpperCase());
@@ -125,13 +146,16 @@ export default function footer(pi: ExtensionAPI): void {
 		} finally {
 			refreshing = false;
 			requestRender();
+			const next = queuedRefresh;
+			queuedRefresh = undefined;
+			if (next) void refresh(next.ctx, next.includePullRequest).catch(() => {});
 		}
 	}
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		refreshCount = 0;
-		costCache = { entryCount: -1, cost: 0 };
+		speed = {};
 		void refresh(ctx, true);
 		timer = setInterval(() => {
 			refreshCount++;
@@ -159,7 +183,8 @@ export default function footer(pi: ExtensionAPI): void {
 					const project = git?.project ?? basename(ctx.cwd);
 					const branch = git?.branch ?? footerData.getGitBranch() ?? undefined;
 					const sessionName = ctx.sessionManager.getSessionName();
-					const gitParts = [theme.fg("accent", project) + (sessionName ? theme.fg("muted", ` • ${sessionName}`) : "")];
+					// The folder only stands in where there's no branch to show.
+					const gitParts = branch ? [] : [theme.fg("accent", project)];
 					if (branch) {
 						let branchText = theme.fg("customMessageLabel", branch);
 						if (git?.ahead) branchText += theme.fg("borderAccent", ` ↑${git.ahead}`);
@@ -169,23 +194,22 @@ export default function footer(pi: ExtensionAPI): void {
 						if (git?.removedLines) branchText += theme.fg("error", ` -${git.removedLines}`);
 						gitParts.push(branchText);
 					}
-					const thinking = ctx.model?.reasoning ? ` • ${pi.getThinkingLevel()}` : "";
-					const model = theme.fg("muted", `${ctx.model?.id ?? "no model"}${thinking}`);
-					const lineOne = spread(gitParts.join("  "), model, innerWidth);
+					if (sessionName) gitParts.push(theme.fg("muted", sessionName));
+					// `claude-opus-5-5` reads as `opus-5.5`.
+					const modelName = ctx.model?.id.replace(/^claude-/, "").replace(/-(\d+)-(\d{1,2})(?!\d)/, "-$1.$2");
+					const model = theme.fg("muted", modelName ?? "no model");
+					const formatRate = (rate: number) => (rate >= 1000 ? `${(rate / 1000).toFixed(1)}k` : rate.toFixed(0));
+					const speedParts = [
+						...(speed.prompt ? [`prompt ${formatRate(speed.prompt)}`] : []),
+						...(speed.output ? [formatRate(speed.output)] : []),
+					];
+					const speedText = speedParts.length ? theme.fg("dim", `${speedParts.join(" · ")} tok/s`) + "  " : "";
+					const location = gitParts.join("  ");
+					// On a narrow terminal the speed goes before the model does.
+					const speedFits = visibleWidth(location) + visibleWidth(speedText + model) + 2 <= innerWidth;
+					const lineOne = spread(location, speedFits ? speedText + model : model, innerWidth);
 
-					// Line two: what the session has used, the PR, and other extensions' statuses.
-					const entries = ctx.sessionManager.getEntries();
-					if (entries.length !== costCache.entryCount) {
-						let cost = 0;
-						for (const entry of entries) {
-							if (entry.type === "message" && (entry.message.role === "assistant" || entry.message.role === "toolResult")) {
-								cost += entry.message.usage?.cost.total ?? 0;
-							} else if ((entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") && entry.usage) {
-								cost += entry.usage.cost.total;
-							}
-						}
-						costCache = { entryCount: entries.length, cost };
-					}
+					// Line two: context use, the PR, and other extensions' statuses.
 					const usage = ctx.getContextUsage();
 					const contextWindow = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
 					const window =
@@ -194,13 +218,12 @@ export default function footer(pi: ExtensionAPI): void {
 					const percentText = percent === null || percent === undefined ? "?" : `${percent.toFixed(0)}%`;
 					const contextColor = (percent ?? 0) > 90 ? "error" : (percent ?? 0) > 70 ? "warning" : "dim";
 					const lineTwoParts = [
-						theme.fg("dim", `$${costCache.cost.toFixed(2)}`),
 						theme.fg(contextColor, `${percentText} of ${window} context`),
 					];
 					if (pullRequest) {
 						const label = `PR #${pullRequest.number}`;
 						const linked = getCapabilities().hyperlinks ? hyperlink(label, pullRequest.url) : label;
-						let pullRequestText = theme.underline(theme.fg("accent", linked));
+						let pullRequestText = theme.underline(theme.fg("mdLink", linked));
 						const stateColor = pullRequest.state === "merged" ? "customMessageLabel" : pullRequest.state === "closed" ? "error" : "muted";
 						pullRequestText += theme.fg(stateColor, ` ${pullRequest.state}`);
 						if (pullRequest.checks === "passing") pullRequestText += theme.fg("success", " ✓ checks");
@@ -227,6 +250,48 @@ export default function footer(pi: ExtensionAPI): void {
 		});
 	});
 
+	pi.on("turn_start", () => {
+		reportedSpeed = {};
+		firstOutputAt = undefined;
+	});
+
+	pi.on("provider_stream_event", (event) => {
+		const usage = (event.data as {
+			usage?: {
+				prompt_tokens?: number;
+				prompt_tokens_details?: { cached_tokens?: number };
+				prompt_tokens_per_second?: number;
+				generation_tokens_per_second?: number;
+			};
+		} | null)?.usage;
+		if (!usage) return;
+		// The server's prompt rate leaves out cached tokens, so a mostly cached prompt says little about speed.
+		const processedTokens = (usage.prompt_tokens ?? 0) - (usage.prompt_tokens_details?.cached_tokens ?? 0);
+		reportedSpeed = {
+			prompt: processedTokens >= minimumPromptTokens ? usage.prompt_tokens_per_second : undefined,
+			output: usage.generation_tokens_per_second,
+		};
+	});
+
+	pi.on("message_update", () => {
+		firstOutputAt ??= Date.now();
+	});
+
+	pi.on("message_end", (event) => {
+		const message = event.message;
+		if (message.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error") return;
+		const elapsed = firstOutputAt === undefined ? 0 : Date.now() - firstOutputAt;
+		const measured = elapsed >= minimumOutputMilliseconds ? message.usage.output / (elapsed / 1000) : undefined;
+		const output = message.usage.output >= minimumOutputTokens ? (reportedSpeed.output ?? measured) : undefined;
+		speed = { prompt: reportedSpeed.prompt ?? speed.prompt, output: output ?? speed.output };
+		requestRender();
+	});
+
+	pi.on("model_select", () => {
+		speed = {};
+		requestRender();
+	});
+
 	pi.on("agent_settled", (_event, ctx) => {
 		if (ctx.mode === "tui") void refresh(ctx, true);
 	});
@@ -234,5 +299,6 @@ export default function footer(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", () => {
 		clearInterval(timer);
 		timer = undefined;
+		queuedRefresh = undefined;
 	});
 }
