@@ -1,7 +1,9 @@
 return {
 	{
 		"joryeugene/dadbod-grip.nvim",
-		version = "*",
+		-- v3.18.0+ shows MySQL query results as <raw bytes: HEX>; see
+		-- https://github.com/joryeugene/dadbod-grip.nvim/issues/112
+		tag = "v3.17.0",
 		keys = {
 			{ "<leader>D", "<cmd>GripConnect<cr>", desc = "Database" },
 		},
