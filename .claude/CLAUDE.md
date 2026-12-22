@@ -19,7 +19,7 @@
 - No AI attribution in commits or PRs.
 - One coherent outcome per commit, with regression tests beside their fix. Titles name the outcome.
 - PR descriptions are plain prose about the business logic: what was happening, why, what the change does, and any tradeoffs left in place.
-- When reviewing a PR before I merge it, fix gaps on the branch instead of listing follow-ups. Report only checks I have to run and gaps left on purpose.
+- When reviewing a PR before I merge it, fix gaps on the branch and commit them instead of listing follow-ups; the review request covers those commits, but ask before pushing. Report only checks I have to run and gaps left on purpose.
 
 # Memory
 

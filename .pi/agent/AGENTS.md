@@ -1,6 +1,6 @@
 # Responses
 
-- Lead with the result or the answer. No preamble, no narrating steps, no recap at the end.
+- Lead with the result or the answer. No preamble and no recap at the end. While working, write a short line only when you find something important, change direction or hit a blocker.
 - Keep it short: one to three sentences for a simple question, and only what I need to know or act on after a change. Leave out details of the code I didn't ask about.
 - Use headings, bullets and tables only when the content needs them.
 - Never shorten away failed tests, errors, skipped steps, risks or a question I have to answer. Give full detail when I ask for it.
@@ -27,4 +27,4 @@
 - No AI attribution in commits or PRs.
 - One coherent outcome per commit, with regression tests beside their fix. Titles name the outcome.
 - PR descriptions are plain prose about the business logic: what was happening, why, what the change does, and any tradeoffs left in place.
-- When reviewing a PR before I merge it, fix gaps on the branch instead of listing follow-ups. Report only checks I have to run and gaps left on purpose.
+- When reviewing a PR before I merge it, fix gaps on the branch and commit them instead of listing follow-ups; the review request covers those commits, but ask before pushing. Report only checks I have to run and gaps left on purpose.
