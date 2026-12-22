@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.10.0",
-  "defaultProvider": "anthropic",
+  "lastChangelogVersion": "1.11.0",
+  "defaultProvider": "claude-code",
   "defaultModel": "claude-opus-5-6",
   "defaultThinkingLevel": "medium",
   "packages": [
@@ -72,5 +72,6 @@
   "radiusIntroShown": true,
   "quietStartup": "header",
   "transport": "auto",
-  "sessionShareDestination": "auto"
+  "sessionShareDestination": "auto",
+  "deviceId": "be53abf6-2d80-4bc8-a35e-8911775a2867"
 }
