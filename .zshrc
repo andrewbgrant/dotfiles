@@ -177,3 +177,6 @@ fi
 if [[ -n $REX_BIN_DIR ]]; then
   path=("$REX_BIN_DIR" "${(@)path:#$REX_BIN_DIR}")
 fi
+
+
+source ~/dotfiles/.config/zsh/pi-local.zsh
