@@ -500,9 +500,13 @@ try {
   assert.match(speedLine(), /  80 tok\/s/, 'a buffered reply is not measured');
   await reply({output: 22, milliseconds: 10, timings: {prompt_n: 7054, cache_n: 0, prompt_per_second: 812.4, predicted_per_second: 95.3}, usage: {prompt_tokens: 7054, prompt_tokens_details: {cached_tokens: 0}}});
   assert.match(speedLine(), /prompt 812 · 95 tok\/s/, 'Splash timings show beside the model');
+  footerCtx.model = {id: 'claude-opus-5-5', provider: 'claude-code', contextWindow: 1000};
+  assert.match(speedLine(), /opus-5\.5\s*$/, 'the subscription has no label');
+  footerCtx.model = {...footerCtx.model, provider: 'anthropic'};
+  assert.match(speedLine(), /opus-5\.5 · api\s*$/, 'paid API credits are labelled');
   footer.dispose();
   await emit('session_shutdown');
-  console.log('PASS footer shows reply speed');
+  console.log('PASS footer shows reply speed and API billing');
 
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   const imageCall = call('image');

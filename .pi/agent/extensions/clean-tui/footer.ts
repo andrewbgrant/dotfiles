@@ -197,7 +197,9 @@ export default function footer(pi: ExtensionAPI): void {
 					if (sessionName) gitParts.push(theme.fg("muted", sessionName));
 					// `claude-opus-5-5` reads as `opus-5.5`.
 					const modelName = ctx.model?.id.replace(/^claude-/, "").replace(/-(\d+)-(\d{1,2})(?!\d)/, "-$1.$2");
-					const model = theme.fg("muted", modelName ?? "no model");
+					// Claude runs on the subscription (claude-code) or on paid API credits (anthropic); see /claude-billing.
+					const billing = ctx.model?.provider === "anthropic" ? theme.fg("warning", " · api") : "";
+					const model = theme.fg("muted", modelName ?? "no model") + billing;
 					const formatRate = (rate: number) => (rate >= 1000 ? `${(rate / 1000).toFixed(1)}k` : rate.toFixed(0));
 					const speedParts = [
 						...(speed.prompt ? [`prompt ${formatRate(speed.prompt)}`] : []),

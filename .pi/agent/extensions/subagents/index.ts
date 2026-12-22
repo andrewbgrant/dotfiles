@@ -408,6 +408,13 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
 		ctx.ui.notify(`Subagents on: /skill:${skillName} uses them.`, "info");
 	});
 
+	// New subagents start on the orchestrator's provider; running ones switch through their own /claude-billing.
+	pi.events.on("claude-billing", (mode) => {
+		for (const subagent of subagents.values()) {
+			if (subagent.status !== "exited") send(subagent, { type: "prompt", message: `/claude-billing ${mode}` });
+		}
+	});
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		const ui = ctx.ui;
