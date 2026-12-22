@@ -13,7 +13,7 @@ import {
 import { Markdown, MouseRegion, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Container } from "@earendil-works/pi-tui";
 import { activityOf, shownCommand } from "./commands.ts";
 import footer from "./footer.ts";
-import compactOutput, { builtInTools, displayPath, subagentRows } from "./renderers.ts";
+import compactOutput, { builtInTools, displayPath, subagentMessage } from "./renderers.ts";
 import { changedWords, markRanges, type Range } from "./word-diff.ts";
 
 const diffLineLimit = 30;
@@ -73,6 +73,7 @@ function describeCall(name: string, args: Record<string, unknown> | undefined, c
 	const path = args?.path ?? args?.file_path;
 	if (typeof path === "string") return { tool, detail: displayPath(path, cwd) };
 	if (typeof args?.pattern === "string") return { tool, detail: args.pattern };
+	if (name.startsWith("subagent_") && typeof args?.name === "string") return { tool, detail: args.name };
 	// A script reads as its code on one line, without comment lines such as `// @options:`.
 	if (typeof args?.code === "string") {
 		const code = args.code.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("//"));
@@ -468,7 +469,9 @@ export default function (pi: ExtensionAPI) {
 		const phrases = [...counts].flatMap(([name, count]) => {
 			if (name.startsWith("bash:")) return name === firstCommand ? [commandPhrase] : [];
 			const verb = verbs[name];
-			if (verb) return [`${running ? verb[1] : verb[0]} ${plural(count, verb[2])}`];
+			// Starts and stops have no row of their own, so the summary says which subagents.
+			const names = name === "subagent_start" || name === "subagent_stop" ? calls.filter((call) => call.name === name).map((call) => call.args?.name).filter(Boolean) : [];
+			if (verb) return [`${running ? verb[1] : verb[0]} ${plural(count, verb[2])}${names.length ? ` (${names.join(", ")})` : ""}`];
 			const called = running ? "calling" : "called";
 			return [count === 1 ? `${called} ${name}` : `${called} ${name} ${count} times`];
 		});
@@ -491,7 +494,7 @@ export default function (pi: ExtensionAPI) {
 				row.redraw = context.invalidate;
 				// The summary sits under any file changes made before the first other call, in the order they happened.
 				const owner = row.group.calls.find((call) => !isFileTool(call.name)) === row;
-				const pinned = subagentRows(name, args).length > 0;
+				const pinned = subagentMessage(name, args) !== undefined;
 				let drawnChanges = new WeakMap<FileChange, { key: string; lines: string[]; shortened: boolean }>();
 				/** Which lines of the last frame hold a change that a click opens or closes. */
 				let clickableChanges: { index: number; start: number; end: number }[] = [];

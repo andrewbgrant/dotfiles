@@ -213,13 +213,13 @@ try {
   const close = tool('close', 'subagent_stop', {name: 'scout'});
   await emit('message_start', {message: assistant([look, spawn, tell, close])});
   const [l, s, t, x] = [look, spawn, tell, close].map((part) => create(part));
-  assert.match(text(l), /Reading 1 file, starting 1 subagent, sending 1 subagent message, stopping/);
-  assert.match(text(s), /^\s+· ⏵ scout Find the auth code\. Report file paths\.$/);
+  assert.match(text(l, 160), /Reading 1 file, starting 1 subagent \(scout\), sending 1 subagent message, stopping 1 subagent \(scout\)/);
+  assert.deepEqual(s.render(80), [], 'the summary names a started subagent; its brief takes no row');
   await finish(s, spawn.id);
-  assert.match(text(s), /^\s+⏵ scout Find the auth code/);
+  assert.deepEqual(s.render(80), []);
   assert.match(text(t), /· → scout also check migrations$/);
-  assert.match(text(x), /· ■ scout stopped$/);
-  console.log('PASS subagent tool calls stay visible in a collapsed group');
+  assert.deepEqual(x.render(80), []);
+  console.log('PASS a collapsed group names its subagents and shows only messages to them');
 
   now += 1000;
   await emit('message_start', {message: assistant([], 'Looking around', now)});

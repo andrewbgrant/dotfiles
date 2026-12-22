@@ -3,13 +3,13 @@ import { readFile } from "node:fs/promises";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { getMarkdownTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, Markdown, Text } from "@earendil-works/pi-tui";
+import { Container, Markdown, MouseRegion, Text, TruncatedText } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import SubagentView from "./view.ts";
+import SubagentView, { statusColors } from "./view.ts";
 
 /**
  * Headless subagents: each one is a `pi --mode rpc` child process in the same folder, so nothing opens in
- * Rex. A widget above the editor lists them, Alt+A or /agents opens a full-screen view of one to read and
+ * Rex. A widget above the editor lists them, Ctrl+\ or /agents opens a full-screen view of one to read and
  * type to, and every time a subagent finishes, its last reply reaches the orchestrator as a report message.
  * It then waits idle for follow-ups until the orchestrator stops it, which each report asks it to decide.
  * Subagents stop when this Pi session ends. The agent gets the subagent tools only after /subagents on, or
@@ -321,13 +321,19 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
 		const name = entry.details?.name ?? "subagent";
 		const text = typeof entry.content === "string" ? entry.content : "";
 		const body = text.replace(/^Report from subagent "[^"]*"[^\n]*:\n\n/, "");
-		const lines = body.split("\n");
-		const shown = options.expanded || lines.length <= 8 ? body : `${lines.slice(0, 8).join("\n")}\n\n… ${lines.length - 8} more lines (expand to read)`;
-		const box = new Container();
 		const label = theme.fg(entry.details?.failed ? "error" : "accent", theme.bold(`← ${name}`));
-		box.addChild(new Text(label, options.outputPad, 0));
-		box.addChild(new Markdown(shown, options.outputPad, 0, getMarkdownTheme()));
-		return box;
+		// Like a tool call, a report is one line, its opening words, until a click or Ctrl+O opens it.
+		const opening = body.trim().split("\n")[0].replace(/^#+ |\*\*|`/g, "");
+		const collapsed = new TruncatedText(`${label} ${theme.fg("muted", opening)}`, options.outputPad, 0);
+		const full = new Container();
+		full.addChild(new Text(label, options.outputPad, 0));
+		full.addChild(new Markdown(body, options.outputPad, 0, getMarkdownTheme()));
+		let opened = options.expanded;
+		return new MouseRegion({ render: (width) => (opened ? full : collapsed).render(width), invalidate: () => full.invalidate() }, (event) => {
+			if (event.type !== "click" || event.button !== "left" || event.y !== 0) return undefined;
+			opened = !opened;
+			return { handled: true };
+		});
 	});
 
 	function openView(ctx: ExtensionContext, name?: string): void {
@@ -341,6 +347,7 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
 				const view = new SubagentView({
 					tui,
 					theme,
+					cwd: ctx.cwd,
 					subagents: () => [...subagents.values()],
 					selectedName: name,
 					describeActivity,
@@ -362,7 +369,7 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
 			[...subagents.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ value: name, label: name })),
 		handler: async (args, ctx) => openView(ctx, args.trim() || undefined),
 	});
-	pi.registerShortcut("alt+a", { description: "View subagents", handler: (ctx) => openView(ctx) });
+	pi.registerShortcut("ctrl+\\", { description: "View subagents", handler: (ctx) => openView(ctx) });
 
 	pi.registerCommand("subagents", {
 		description: "Let the agent start subagents in this session, or not: /subagents on|off",
@@ -412,13 +419,13 @@ export default function subagentsExtension(pi: ExtensionAPI): void {
 			}
 			// Pi caps widgets at 10 lines; keep the help line visible.
 			const listed = [...subagents.values()].slice(0, 8);
-			const lines = listed.map((subagent) => {
-				const dot =
-					subagent.status === "working" ? theme.fg("accent", "●") : subagent.status === "idle" ? theme.fg("success", "●") : theme.fg("error", "●");
-				return `${dot} ${theme.bold(subagent.name)} ${theme.fg("muted", describeActivity(subagent))}`;
-			});
+			const nameWidth = Math.max(...listed.map((subagent) => subagent.name.length));
+			const lines = listed.map(
+				(subagent) =>
+					`${theme.fg(statusColors[subagent.status], "●")} ${theme.bold(subagent.name.padEnd(nameWidth))}  ${theme.fg("muted", describeActivity(subagent))}`,
+			);
 			if (subagents.size > listed.length) lines.push(theme.fg("muted", `  … ${subagents.size - listed.length} more`));
-			lines.push(theme.fg("dim", "alt+a to view and type to subagents"));
+			lines.push(theme.fg("dim", "ctrl+\\ to view and type to subagents"));
 			ui.setWidget("subagents", lines, { placement: "aboveEditor" });
 		};
 		// Elapsed times tick while any subagent works.

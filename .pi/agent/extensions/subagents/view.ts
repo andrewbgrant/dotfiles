@@ -1,11 +1,20 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { AssistantMessageComponent, getMarkdownTheme, UserMessageComponent, type Theme } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, getMarkdownTheme, UserMessageComponent, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { Input, matchesKey, truncateToWidth, type Component, type Focusable, type TUI } from "@earendil-works/pi-tui";
+import { shownCommand } from "../clean-tui/commands.ts";
+import { displayPath } from "../clean-tui/renderers.ts";
 import type { Subagent } from "./index.ts";
+
+export const statusColors: Record<Subagent["status"], ThemeColor> = { working: "accent", idle: "success", exited: "error" };
+
+/** Tools that change things or run commands stand out from the ones that only look, which are blue. */
+const toolColors: Record<string, ThemeColor> = { edit: "warning", write: "warning", bash: "success" };
 
 type ViewOptions = {
 	tui: TUI;
 	theme: Theme;
+	/** Paths inside this folder are shown relative to it. */
+	cwd: string;
 	subagents: () => Subagent[];
 	selectedName: string | undefined;
 	describeActivity: (subagent: Subagent) => string;
@@ -91,12 +100,15 @@ export default class SubagentView implements Component, Focusable {
 		const tabs = subagents
 			.map((subagent) => {
 				const dot = subagent.status === "working" ? "●" : subagent.status === "idle" ? "○" : "✗";
-				const label = ` ${dot} ${subagent.name} `;
-				return subagent === this.selected ? theme.bg("selectedBg", theme.bold(label)) : theme.fg("muted", label);
+				const isSelected = subagent === this.selected;
+				const name = isSelected ? theme.bold(subagent.name) : theme.fg("muted", subagent.name);
+				const label = ` ${theme.fg(statusColors[subagent.status], dot)} ${name} `;
+				return isSelected ? theme.bg("selectedBg", label) : label;
 			})
 			.join(" ");
-		const activity = `${theme.fg("muted", this.options.describeActivity(this.selected))} ${theme.fg("dim", `· ${this.selected.task.replace(/\s+/g, " ")}`)}`;
-		const rule = theme.fg("borderMuted", "─".repeat(width));
+		const [status, ...activityDetail] = this.options.describeActivity(this.selected).split(" ");
+		const activity = ` ${theme.fg(statusColors[this.selected.status], status)} ${theme.fg("muted", activityDetail.join(" "))}`;
+		const rule = theme.fg("accent", "─".repeat(width));
 
 		const transcript = this.transcript(this.selected, width);
 		const bodyHeight = Math.max(1, height - chromeLineCount);
@@ -106,8 +118,9 @@ export default class SubagentView implements Component, Focusable {
 		const padding = Array.from({ length: bodyHeight - body.length }, () => "");
 
 		const scrolled = this.scrollOffset > 0 ? ` · ${this.scrollOffset} lines up` : "";
-		const help = theme.fg("dim", `enter send · tab switch · pgup/pgdn scroll${scrolled} · esc back`);
-		return [fit(tabs), fit(activity), rule, ...padding, ...body.map(fit), rule, ...this.input.render(width), fit(help)].slice(0, height);
+		const keyHelp = (key: string, action: string) => `${theme.fg("accent", key)} ${theme.fg("dim", action)}`;
+		const help = [keyHelp("enter", "send"), keyHelp("tab", "switch"), keyHelp("pgup/pgdn", `scroll${scrolled}`), keyHelp("esc", "back")].join(theme.fg("dim", " · "));
+		return [fit(tabs), fit(activity), rule, ...body.map(fit), ...padding, rule, ...this.input.render(width), fit(help)].slice(0, height);
 	}
 
 	/** The subagent's conversation as Pi draws it, with each tool call on one line. */
@@ -119,6 +132,7 @@ export default class SubagentView implements Component, Focusable {
 		);
 		const finishedCalls = new Set(subagent.messages.filter((message) => message.role === "toolResult").map((message: any) => message.toolCallId));
 		const lines: string[] = [];
+		let followsCall = false;
 		const messages: AgentMessage[] = subagent.streaming ? [...subagent.messages, subagent.streaming] : subagent.messages;
 		for (const message of messages) {
 			const isStreaming = message === subagent.streaming;
@@ -129,7 +143,9 @@ export default class SubagentView implements Component, Focusable {
 					rendered = new UserMessageComponent(text, markdownTheme, 1).render(width);
 					this.renderedMessages.set(message, rendered);
 				}
+				if (lines.length) lines.push("");
 				lines.push(...rendered);
+				followsCall = false;
 			} else if (message.role === "assistant") {
 				// Tool call states change until their results arrive, so only the message text is cached.
 				let rendered = isStreaming ? undefined : this.renderedMessages.get(message);
@@ -138,10 +154,15 @@ export default class SubagentView implements Component, Focusable {
 					if (!isStreaming) this.renderedMessages.set(message, rendered);
 				}
 				lines.push(...rendered);
+				if (rendered.length) followsCall = false;
 				for (const part of message.content) {
 					if (part.type !== "toolCall") continue;
-					const marker = failedCalls.has(part.id) ? theme.fg("error", "✗ ") : finishedCalls.has(part.id) ? "" : theme.fg("muted", "· ");
-					lines.push(` ${marker}${theme.fg("muted", part.name)} ${describeArguments(part.arguments)}`);
+					// A run of calls is set apart from the message above it.
+					if (!followsCall && lines.length) lines.push("");
+					followsCall = true;
+					const marker = failedCalls.has(part.id) ? theme.fg("error", "✗") : finishedCalls.has(part.id) ? theme.fg("success", "●") : theme.fg("muted", "●");
+					const tool = theme.fg(toolColors[part.name] ?? "mdLink", part.name.padEnd(5));
+					lines.push(` ${marker} ${tool} ${describeArguments(part.arguments, theme, this.options.cwd)}`);
 				}
 			}
 		}
@@ -149,9 +170,16 @@ export default class SubagentView implements Component, Focusable {
 	}
 }
 
-/** The argument that says what a call does: its path, command, pattern, query or script. */
-function describeArguments(args: Record<string, unknown> | undefined): string {
+/** The argument that says what a call does: its path (file name brightest), command, pattern, query or script. */
+function describeArguments(args: Record<string, unknown> | undefined, theme: Theme, cwd: string): string {
+	const path = args?.path ?? args?.file_path;
+	if (typeof path === "string") {
+		const shown = displayPath(path, cwd);
+		const nameStart = shown.lastIndexOf("/") + 1;
+		return theme.fg("dim", shown.slice(0, nameStart)) + theme.fg("text", shown.slice(nameStart));
+	}
+	if (typeof args?.command === "string") return theme.fg("muted", shownCommand(args.command));
 	const code = typeof args?.code === "string" ? args.code.split("\n").find((line) => line.trim() && !line.trim().startsWith("//")) : undefined;
-	const value = args?.path ?? args?.file_path ?? args?.command ?? args?.pattern ?? args?.query ?? args?.url ?? code ?? "";
-	return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+	const value = args?.pattern ?? args?.query ?? args?.url ?? code ?? "";
+	return typeof value === "string" ? theme.fg("muted", value.replace(/\s+/g, " ").trim()) : "";
 }

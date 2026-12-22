@@ -6,7 +6,6 @@ import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 /** Pi's own tools, whose progress clean-tui hides; other tools' progress can ask something of the user. */
 export const builtInTools = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls", "codemode"]);
 
-// Subagent tool calls read as conversation, not tool noise, so they stay visible in a collapsed group.
 /** A path as short as it can be read: relative inside the working folder, else from ~, else absolute. */
 export function displayPath(path: string, cwd: string): string {
 	if (!isAbsolute(path)) return path;
@@ -16,13 +15,11 @@ export function displayPath(path: string, cwd: string): string {
 	return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-export function subagentRows(name: string, args: unknown): { label: string; detail: string }[] {
-	const values = args as { name?: unknown; task?: unknown; message?: unknown } | undefined;
-	const subagent = typeof values?.name === "string" ? values.name : "";
-	if (name === "subagent_start") return [{ label: `⏵ ${subagent}`, detail: String(values?.task ?? "") }];
-	if (name === "subagent_send") return [{ label: `→ ${subagent}`, detail: String(values?.message ?? "") }];
-	if (name === "subagent_stop") return [{ label: `■ ${subagent}`, detail: "stopped" }];
-	return [];
+/** A message to a subagent reads as conversation, so it stays visible in a collapsed group. Starts and stops are only named in the summary. */
+export function subagentMessage(name: string, args: unknown): { label: string; detail: string } | undefined {
+	if (name !== "subagent_send") return undefined;
+	const values = args as { name?: unknown; message?: unknown } | undefined;
+	return { label: `→ ${values?.name ?? ""}`, detail: String(values?.message ?? "") };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -63,18 +60,14 @@ export default function (pi: ExtensionAPI) {
 				if ((values?.path || values?.file_path) && isAbsolute(detail)) {
 					detail = displayPath(detail, context.cwd);
 				}
-				const subagents = subagentRows(name, args);
-				const rows = subagents.length
-					? subagents.map((row) => ({ label: theme.fg("accent", row.label), detail: row.detail }))
-					: [{ label: theme.fg("muted", name), detail }];
-				const texts = rows.map((row) => {
-					const rowDetail = row.detail.replace(/\s+/g, " ").trim();
-					return `${marker ? `${theme.fg(color, marker)} ` : ""}${row.label}${rowDetail ? ` ${theme.fg("muted", rowDetail)}` : ""}`;
-				});
+				const message = subagentMessage(name, args);
+				const label = message ? theme.fg("accent", message.label) : theme.fg("muted", name);
+				const rowDetail = (message?.detail ?? detail).replace(/\s+/g, " ").trim();
+				const text = `${marker ? `${theme.fg(color, marker)} ` : ""}${label}${rowDetail ? ` ${theme.fg("muted", rowDetail)}` : ""}`;
 				return {
 					render: (width) => {
 						const padding = Math.min(context.outputPad, Math.floor(width / 2));
-						return texts.map((text) => " ".repeat(padding) + truncateToWidth(text, width - padding * 2, "…"));
+						return [" ".repeat(padding) + truncateToWidth(text, width - padding * 2, "…")];
 					},
 					invalidate() {},
 				};
