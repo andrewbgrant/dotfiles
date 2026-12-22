@@ -194,8 +194,10 @@ ${shownIndex}`
     if (event.aborted || process.env.PI_SUBAGENT) return;
     const messages = unprocessedMessages;
     unprocessedMessages = [];
-    // Haiku is plenty for curation; fall back to the session's model when it isn't set up.
-    const haiku = ctx.modelRegistry.find(curatorProvider, curatorModelId);
+    // Haiku is plenty for curating a Claude session. Any other session, such as one on a local model,
+    // uses its own model, so its conversation isn't sent to Anthropic.
+    const isClaudeSession = ctx.model?.provider === "claude-code" || ctx.model?.provider === "anthropic";
+    const haiku = isClaudeSession ? ctx.modelRegistry.find(curatorProvider, curatorModelId) : undefined;
     const model = haiku && ctx.modelRegistry.hasConfiguredAuth(haiku) ? haiku : ctx.model;
     if (!model) return;
 

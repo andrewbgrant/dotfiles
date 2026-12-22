@@ -74,3 +74,28 @@ test("/memory opens the picked memory in the editor and updates the index", asyn
     }
   }
 });
+
+test.each([
+  ["claude-code", "claude-haiku-5-5"],
+  ["splash", "session-model"],
+])("a %s session is curated by %s", async (provider, expected) => {
+  const cwd = mkdtempSync(join(tmpdir(), "memory-"));
+  const result = await loadExtensions([resolve(import.meta.dir, "../extensions/memory.ts")], cwd);
+  const emit = async (name, event, ctx) => {
+    for (const handler of result.extensions[0].handlers.get(name)) await handler(event, ctx);
+  };
+  const used = [];
+  const modelRegistry = {
+    find: (provider, id) => ({ provider, id }),
+    hasConfiguredAuth: () => true,
+    complete: async (model) => {
+      used.push(model.id);
+      return { stopReason: "stop", content: [{ type: "text", text: "{}" }] };
+    },
+  };
+  const ctx = { cwd, hasUI: false, model: { provider, id: "session-model" }, modelRegistry };
+  await emit("agent_end", { messages: [{ role: "user", content: "remember this" }] }, ctx);
+  await emit("agent_settled", { aborted: false }, ctx);
+  await emit("session_shutdown", { reason: "quit" }, ctx);
+  expect(used).toEqual([expected]);
+});
