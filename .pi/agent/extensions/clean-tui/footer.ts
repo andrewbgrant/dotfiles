@@ -256,15 +256,28 @@ export default function footer(pi: ExtensionAPI): void {
 	});
 
 	pi.on("provider_stream_event", (event) => {
-		const usage = (event.data as {
+		const data = event.data as {
 			usage?: {
 				prompt_tokens?: number;
 				prompt_tokens_details?: { cached_tokens?: number };
 				prompt_tokens_per_second?: number;
 				generation_tokens_per_second?: number;
 			};
-		} | null)?.usage;
-		if (!usage) return;
+			/** Splash reports llama-server-style timings on the final chunk. */
+			timings?: { prompt_n?: number; cache_n?: number; prompt_per_second?: number; predicted_per_second?: number };
+		} | null;
+		const timings = data?.timings;
+		if (timings) {
+			const processedTokens = (timings.prompt_n ?? 0) - (timings.cache_n ?? 0);
+			reportedSpeed = {
+				prompt: processedTokens >= minimumPromptTokens ? timings.prompt_per_second || undefined : undefined,
+				output: timings.predicted_per_second || undefined,
+			};
+			return;
+		}
+		const usage = data?.usage;
+		// Splash's usage chunk follows its timings and carries no rates, so it must not clear them.
+		if (!usage || (usage.prompt_tokens_per_second === undefined && usage.generation_tokens_per_second === undefined)) return;
 		// The server's prompt rate leaves out cached tokens, so a mostly cached prompt says little about speed.
 		const processedTokens = (usage.prompt_tokens ?? 0) - (usage.prompt_tokens_details?.cached_tokens ?? 0);
 		reportedSpeed = {

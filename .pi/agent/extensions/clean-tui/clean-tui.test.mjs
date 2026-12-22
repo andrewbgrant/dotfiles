@@ -470,7 +470,7 @@ try {
   await emit('session_start', {}, footerCtx);
   const footer = footerFactory({requestRender() {}}, theme, {onBranchChange: () => () => {}, getGitBranch: () => undefined, getExtensionStatuses: () => new Map()});
   const speedLine = (width = 100) => strip(footer.render(width)[0]);
-  async function reply({output, milliseconds, usage, stopReason = 'stop'}) {
+  async function reply({output, milliseconds, usage, timings, stopReason = 'stop'}) {
     const message = assistant([], 'hi');
     message.usage.output = output;
     message.stopReason = stopReason;
@@ -478,6 +478,7 @@ try {
     await emit('message_start', {message});
     await emit('message_update', {message});
     now += milliseconds;
+    if (timings) await emit('provider_stream_event', {data: {choices: [{delta: {}, finish_reason: 'stop'}], timings}});
     if (usage) await emit('provider_stream_event', {data: {choices: [], usage}});
     await emit('message_end', {message});
   }
@@ -497,6 +498,8 @@ try {
   assert.match(speedLine(), /  80 tok\/s  local-model/, 'without reported rates the output rate is measured');
   await reply({output: 160, milliseconds: 10});
   assert.match(speedLine(), /  80 tok\/s/, 'a buffered reply is not measured');
+  await reply({output: 22, milliseconds: 10, timings: {prompt_n: 7054, cache_n: 0, prompt_per_second: 812.4, predicted_per_second: 95.3}, usage: {prompt_tokens: 7054, prompt_tokens_details: {cached_tokens: 0}}});
+  assert.match(speedLine(), /prompt 812 · 95 tok\/s/, 'Splash timings show beside the model');
   footer.dispose();
   await emit('session_shutdown');
   console.log('PASS footer shows reply speed');
