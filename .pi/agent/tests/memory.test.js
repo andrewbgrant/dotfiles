@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const { loadExtensions } = await import(
   `${homedir()}/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js`
@@ -31,4 +32,45 @@ test("a memory update is one line until clicked", async () => {
   component.handleMouse(click);
   expect(textOf(component)).toBe(" ● Memory(1 updated, 1 removed)");
   expect(textOf(draw(true))).toContain("whole text");
+});
+
+test("/memory opens the picked memory in the editor and updates the index", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "memory-"));
+  const cwd = join(agentDir, "project");
+  const directory = join(agentDir, "memory", `--${cwd.slice(1).replaceAll("/", "-")}--`);
+  mkdirSync(directory, { recursive: true });
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  const memory = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\nfact\n`;
+  writeFileSync(join(directory, "deploys.md"), memory("deploys", "old order"));
+  writeFileSync(join(directory, "style.md"), memory("style", "short replies"));
+
+  const { PI_CODING_AGENT_DIR, VISUAL } = process.env;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  try {
+    const result = await loadExtensions([resolve(import.meta.dir, "../extensions/memory.ts")], cwd);
+    const calls = [];
+    const tui = { stop: () => calls.push("stop"), start: () => calls.push("start"), requestRender() {} };
+    const edit = (editor, title) => {
+      process.env.VISUAL = editor;
+      const ui = {
+        select: async (_title, titles) => titles.find((option) => option.startsWith(title)),
+        custom: (factory) => new Promise((done) => factory(tui, {}, {}, done)),
+      };
+      return result.extensions[0].commands.get("memory").handler("", { mode: "tui", cwd, ui });
+    };
+    const index = () => readFileSync(join(directory, "MEMORY.md"), "utf8");
+
+    await edit("perl -pi -e s/old/new/", "deploys");
+    expect(calls).toEqual(["stop", "start"]);
+    expect(index()).toBe("- [deploys](deploys.md) — new order\n- [style](style.md) — short replies\n");
+
+    await edit("cp /dev/null", "style");
+    expect(readdirSync(directory).sort()).toEqual(["MEMORY.md", "deploys.md"]);
+    expect(index()).toBe("- [deploys](deploys.md) — new order\n");
+  } finally {
+    for (const [name, value] of Object.entries({ PI_CODING_AGENT_DIR, VISUAL })) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });

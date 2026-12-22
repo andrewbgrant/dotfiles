@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -98,6 +99,57 @@ export default function memoryExtension(pi: ExtensionAPI): void {
     const projectFolderName = `--${projectRoot.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
     return join(getAgentDir(), "memory", projectFolderName);
   }
+
+  function readMemories(memoryDirectory: string) {
+    return readdirSync(memoryDirectory)
+      .filter(isMemoryFile)
+      .sort()
+      .map((file) => {
+        const content = readFileSync(join(memoryDirectory, file), "utf8");
+        const frontmatter = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+        const name = frontmatter.match(/^name:[ \t]*(\S.*)$/m)?.[1].trim() ?? file.replace(/\.md$/, "");
+        const description = frontmatter.match(/^description:[ \t]*(\S.*)$/m)?.[1].trim() ?? "";
+        return { file, name, description, content };
+      });
+  }
+
+  /** Rebuilds the index from each memory's frontmatter so it can't drift from the files. */
+  function rebuildIndex(memoryDirectory: string) {
+    const memories = readMemories(memoryDirectory);
+    const indexLines = memories.map((memory) => `- [${memory.name}](${memory.file}) — ${memory.description}`);
+    writeFileSync(join(memoryDirectory, "MEMORY.md"), indexLines.length ? `${indexLines.join("\n")}\n` : "");
+    return memories;
+  }
+
+  pi.registerCommand("memory", {
+    description: "Edit one of this project's memories in your editor; save it empty to delete it",
+    handler: async (_args, ctx) => {
+      if (ctx.mode !== "tui") return;
+      const memoryDirectory = memoryDirectoryFor(ctx.cwd);
+      const memories = existsSync(memoryDirectory) ? readMemories(memoryDirectory) : [];
+      if (memories.length === 0) {
+        ctx.ui.notify("No memories for this project yet.", "info");
+        return;
+      }
+      const titles = memories.map((memory) => `${memory.name} — ${memory.description}`);
+      const picked = titles.length === 1 ? titles[0] : await ctx.ui.select("Edit memory:", titles);
+      if (!picked) return;
+      const path = join(memoryDirectory, memories[titles.indexOf(picked)].file);
+      const editor = process.env.VISUAL || process.env.EDITOR || "nano";
+      await ctx.ui.custom<void>((tui, _theme, _keybindings, done) => {
+        // The editor takes over the terminal; running it async keeps the agent going behind it.
+        tui.stop();
+        spawn("sh", ["-c", `${editor} "$1"`, "sh", path], { stdio: "inherit", cwd: memoryDirectory }).on("close", () => {
+          tui.start();
+          tui.requestRender(true);
+          done();
+        });
+        return { render: () => [], invalidate() {} };
+      });
+      if (existsSync(path) && !readFileSync(path, "utf8").trim()) rmSync(path);
+      rebuildIndex(memoryDirectory);
+    },
+  });
 
   pi.on("session_start", () => {
     memorySectionLoaded = false;
@@ -236,19 +288,7 @@ ${shownIndex}`
           rmSync(join(memoryDirectory, file), { force: true });
         }
 
-        // Rebuild the index from each memory's frontmatter so it can't drift from the files.
-        const memories = readdirSync(memoryDirectory)
-          .filter(isMemoryFile)
-          .sort()
-          .map((file) => {
-            const content = readFileSync(join(memoryDirectory, file), "utf8");
-            const frontmatter = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
-            const name = frontmatter.match(/^name:[ \t]*(\S.*)$/m)?.[1].trim() ?? file.replace(/\.md$/, "");
-            const description = frontmatter.match(/^description:[ \t]*(\S.*)$/m)?.[1].trim() ?? "";
-            return { file, name, description, content };
-          });
-        const indexLines = memories.map((memory) => `- [${memory.name}](${memory.file}) — ${memory.description}`);
-        writeFileSync(join(memoryDirectory, "MEMORY.md"), indexLines.length ? `${indexLines.join("\n")}\n` : "");
+        const memories = rebuildIndex(memoryDirectory);
 
         // A transcript entry rather than a notification, so the change stays visible with its path and,
         // expanded, its text. Custom entries never reach the model.
