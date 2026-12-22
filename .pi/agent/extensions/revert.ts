@@ -1,11 +1,14 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-/** Writes the working tree, including untracked files, to a git tree without touching the real index. */
+/**
+ * Writes the working tree, including untracked files, to a git tree without touching the real index.
+ * `cp -p` keeps the index's timestamp; with a newer one, git misses same-size edits made in the same second.
+ */
 const snapshotScript = `cd "$(git rev-parse --show-toplevel)" || exit 1
 index=$(git rev-parse --git-path index)
 export GIT_INDEX_FILE="$index.pi-$$"
 trap 'rm -f "$GIT_INDEX_FILE"' EXIT
-cp "$index" "$GIT_INDEX_FILE" 2>/dev/null
+cp -p "$index" "$GIT_INDEX_FILE" 2>/dev/null
 git add -A 2>/dev/null && git write-tree`;
 const branchScript = "git symbolic-ref -q HEAD || echo detached";
 
