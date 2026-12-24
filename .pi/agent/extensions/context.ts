@@ -42,8 +42,8 @@ function formatPercent(tokens: number, contextWindow: number): string {
  * definitions and the messages the next request will carry.
  */
 export default function contextExtension(pi: ExtensionAPI): void {
-	// Between runs Pi reports its base prompt, without sections extensions add for each run
-	// (such as memory), so keep the prompt the last turn actually sent.
+	// Between runs Pi reports its base prompt, without sections extensions add for each run,
+	// so keep the prompt the last turn actually sent.
 	let lastSentSystemPrompt: string | undefined;
 	pi.on("session_start", (_event, ctx) => {
 		lastSentSystemPrompt = undefined;
@@ -135,7 +135,6 @@ export default function contextExtension(pi: ExtensionAPI): void {
 		for (const [section, tag] of taggedSections) {
 			untagged = untagged.replace(section, "");
 			if (tag === "project_context") add("Instruction Files", tag, section);
-			else if (tag === "memory") add("Memory", tag, section);
 			else if (tag === "skills") add("Skills", tag, section);
 			else add("System Prompt", tag, section);
 		}
@@ -182,7 +181,7 @@ export default function contextExtension(pi: ExtensionAPI): void {
 			}
 		}
 
-		const order = ["System Prompt", "Instruction Files", "Memory", "Skills", "Built-in Tools", "Custom Tools", "User Messages", "Assistant Messages", "Assistant Thinking", "Tool Calls", "Tool Output", "Extensions", "Compacted Data"];
+		const order = ["System Prompt", "Instruction Files", "Skills", "Built-in Tools", "Custom Tools", "User Messages", "Assistant Messages", "Assistant Thinking", "Tool Calls", "Tool Output", "Extensions", "Compacted Data"];
 		// Each category gets its own hue, spread around the color wheel. Stepping five places at a
 		// time puts neighbors, which also sit side by side on the map, far apart in hue.
 		const lightness = ctx.ui.theme.appearance === "light" ? 0.5 : 0.72;
