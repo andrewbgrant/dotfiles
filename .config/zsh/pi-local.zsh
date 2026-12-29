@@ -2,8 +2,7 @@
 # Starts Splash in the background, or reuses a running server, and stops it when the last Pi exits.
 # To change models, edit the PI_LOCAL_* settings below.
 
-PI_LOCAL_MODEL="Jundot/Qwen4-35B-A3B-oQ2.5h-mtp"
-PI_LOCAL_MODEL_DIR="$HOME/.omlx/models/Jundot/Qwen4-35B-A3B-oQ2.5h-mtp"
+PI_LOCAL_MODEL="Jundot/Qwen4-35B-A3B-oQ3h-mtp"
 PI_LOCAL_DRAFT="$HOME/.splash/drafts/Qwen4-35B-A3B-DFlash2"
 PI_LOCAL_CONTEXT="256K"
 PI_LOCAL_PORT=8040
@@ -30,12 +29,13 @@ pi-local-serve() {
     echo "Starting $PI_LOCAL_MODEL on :$PI_LOCAL_PORT (log: $PI_LOCAL_LOG)…"
     nohup "$bin" serve \
       --model "$PI_LOCAL_MODEL" \
-      --model-dir "$PI_LOCAL_MODEL_DIR" \
       --draft-model "$PI_LOCAL_DRAFT" \
       --max-context "$PI_LOCAL_CONTEXT" \
       --kv-format nvfp4 \
+      --strict-thinking auto \
       --expert-memory auto \
       --ple-memory auto \
+      --idle-release 2m \
       --persistent-cache \
       --port "$PI_LOCAL_PORT" >"$PI_LOCAL_LOG" 2>&1 &!
     pid=$!
