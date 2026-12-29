@@ -28,18 +28,32 @@ function withoutScratchDeletes(command: string): string {
 	});
 }
 
+const isDestructive = (command: string) => destructivePatterns.some((pattern) => pattern.test(command));
+const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
+
+/** A long command would push the choices off screen, so only its destructive parts are shown. */
+function summary(command: string, checked: string): string {
+	const lines = command.split("\n").length;
+	if (lines <= 15 && command.length <= 1000) return command;
+	const parts = checked.split(/[;&|\n]+/).filter(isDestructive).map((part) => clip(part.trim(), 200));
+	// A match can span a line break, which leaves no single part to show.
+	if (parts.length === 0) parts.push(clip(command.split("\n").slice(0, 8).join("\n"), 800));
+	const more = parts.length > 8 ? `\n…and ${parts.length - 8} more` : "";
+	return `${parts.slice(0, 8).join("\n")}${more}\n\n(part of a longer command: ${lines} lines, ${command.length} characters)`;
+}
+
 /** Pi runs every command without asking; this asks first for the ones that can't be undone. */
 export default function confirmDestructiveExtension(pi: ExtensionAPI): void {
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash") return;
 		const command = String(event.input.command);
 		const checked = withoutScratchDeletes(command);
-		if (!destructivePatterns.some((pattern) => pattern.test(checked))) return;
+		if (!isDestructive(checked)) return;
 		// Subagents run in RPC mode, where nobody sees the question.
 		if (ctx.mode !== "tui") {
 			return { block: true, reason: "This command can't be undone and nobody is here to approve it. Report that it is needed instead." };
 		}
-		const choice = await ctx.ui.select(`This can't be undone:\n\n${command}\n\nRun it?`, ["No", "Yes"]);
+		const choice = await ctx.ui.select(`This can't be undone:\n\n${summary(command, checked)}\n\nRun it?`, ["No", "Yes"]);
 		if (choice !== "Yes") return { block: true, reason: "The user declined this command. Don't retry it another way." };
 	});
 }

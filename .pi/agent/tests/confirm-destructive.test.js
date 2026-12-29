@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import confirmDestructive from "../extensions/confirm-destructive.ts";
 
-async function run(command, { mode = "tui", choice = "No" } = {}) {
+async function run(command, { mode = "tui", choice = "No", onAsk } = {}) {
   let handler;
   confirmDestructive({ on: (_name, callback) => { handler = callback; } });
   let asked = false;
-  const select = async () => { asked = true; return choice; };
+  const select = async (title) => { asked = true; onAsk?.(title); return choice; };
   const result = await handler({ toolName: "bash", input: { command } }, { mode, ui: { select } });
   return { asked, blocked: result?.block === true };
 }
@@ -35,6 +35,19 @@ test.each([
   "git branch -d merged", "git worktree remove ../old", "find . -name '*.log'", "git stash", "git stash pop", "git commit -m 'restore login'",
 ])("runs %s without asking", async (command) => {
   expect(await run(command)).toEqual({ asked: false, blocked: false });
+});
+
+test("shows only the destructive parts of a long command, so the choices stay on screen", async () => {
+  let title;
+  const onAsk = (text) => { title = text; };
+  const filler = "echo filler\n".repeat(60);
+  await run(`${filler}cd x && rm -rf build; ls\n${filler}git reset --hard`, { onAsk });
+  expect(title).toContain("rm -rf build\ngit reset --hard\n");
+  expect(title).not.toContain("filler");
+
+  await run(`${"rm -rf build\n".repeat(60)}`, { onAsk });
+  expect(title).toContain("…and 52 more");
+  expect(title.split("\n").length).toBeLessThan(20);
 });
 
 test("runs the command once approved, and blocks it where nobody can answer", async () => {
