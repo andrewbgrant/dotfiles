@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -85,17 +85,22 @@ try {
   assert.deepEqual(b.render(80), []);
   now = 4000;
   await finish(b, second.id, true);
-  assert.match(text(a), /Reading 1 file, running printf… · 1 failed\n\s*⎿  first.txt$/);
+  assert.match(text(a), /Reading 1 file, running printf… · 1 of 2 done · 1 failed\n\s*⎿  first.txt$/);
   now = 5000;
   await finish(a, first.id);
   assert.match(text(a), /^\s*Read 1 file, ran printf · 1 failed$/m, 'a finished group is one plain line');
   assert.doesNotMatch(text(a), /first output|second output/);
   assert.deepEqual(b.render(80), []);
   click(a);
-  assert.match(text(a), /Read 1 file, ran printf · 1 failed\n\s*\n\s*● Read\(first.txt\)\n\s*⎿  Read 2 lines$/);
-  assert.doesNotMatch(a.render(80).join('\n'), /\x1b\[48/, 'an opened call has no background');
-  assert.match(text(b), /● Bash\(printf hello\)\n\s*⎿  second output\n\s*line two$/, 'an opened group lists calls as Claude Code does, with the start of their output');
-  assert.doesNotMatch(text(a), /first output/);
+  assert.match(text(a), /Read 1 file, ran printf · 1 failed\s*\n\s*● Read\(first.txt\)\s*\n\s*● Bash\(printf hello\)\s*$/, 'an opened group lists its calls one per line');
+  assert.deepEqual(b.render(80), [], 'the first call draws the whole list');
+  assert.ok(a.render(80).slice(1).every((line) => /^\x1b\[48;/.test(line) && visibleWidth(line) === 80), 'an opened group has a background from edge to edge');
+  const clickLine = (component, y) => component.handleMouse({type: 'click', button: 'left', x: 1, y, screenX: 1, screenY: y, width: 80, height: component.render(80).length, shift: false, alt: false, ctrl: false, clickCount: 1});
+  clickLine(a, 3);
+  assert.match(text(a), /● Read\(first.txt\)\s*\n\s*● Bash\s*\n\s*printf hello\s*\n\s*⎿  second output\s*\n\s*line two\s*$/, 'a click shows one whole command and its output');
+  for (const width of [80, 20, 4, 1]) assert.ok(a.render(width).every((line) => visibleWidth(line) <= width));
+  clickLine(a, 4);
+  assert.doesNotMatch(text(a), /second output/, 'a second click closes it');
   ctx.ui.setToolsExpanded(true);
   assert.match(text(a), /first output/);
   assert.match(text(b), /second output/);
@@ -119,7 +124,7 @@ try {
   await finish(c, third.id);
   assert.match(text(a), /Read 2 files, ran printf · 1 failed$/);
   await emit('tool_execution_start', {toolCallId: 'third/0', toolName: 'bash', args: {command: 'git status'}, parentToolCallId: third.id});
-  assert.match(text(a), /Read 2 files, ran printf and git status · 1 failed$/);
+  assert.match(text(a), /Read 2 files, ran 2 commands · 1 failed$/);
   now = 9000;
   await emit('message_start', {message: assistant([], 'A visible answer', now)});
   const fourth = call('fourth');
@@ -128,7 +133,7 @@ try {
   now = 10000;
   await finish(d, fourth.id);
   assert.match(text(d), /^\s*Read 1 file$/m);
-  assert.match(text(a), /Read 2 files, ran printf and git status/);
+  assert.match(text(a), /Read 2 files, ran 2 commands/);
   console.log('PASS tool-only turns and hidden thinking share a group; visible prose breaks it; nested calls counted');
 
   const history = [
@@ -156,6 +161,7 @@ try {
   assert.match(text(aborted), /Read 1 file · 1 failed$/);
   assert.doesNotMatch(text(aborted), /Operation aborted/);
   click(aborted);
+  clickLine(aborted, 2);
   assert.match(text(aborted), /Operation aborted/);
   ctx.ui.setToolsExpanded(true);
   assert.match(text(ha), /history-a output/);
@@ -234,12 +240,12 @@ try {
   ].map((command, i) => ({type: 'toolCall', id: `shell-${i}`, name: 'bash', arguments: {command}}));
   await emit('message_start', {message: assistant(shellCalls)});
   const shellRows = shellCalls.map((part) => create(part));
-  assert.match(text(shellRows[0], 160), /Reading 1 file, searching for 1 pattern, editing 1 file, running git status, python3 strip.py and playwright-cli screenshot ×2…\n\s*⎿  \$ playwright-cli screenshot$/,
+  assert.match(text(shellRows[0], 160), /Reading 1 file, searching, editing 1 file, running 4 commands…\n\s*⎿  \$ playwright-cli screenshot$/,
     'shell commands are counted or named by their main program, skipping setup such as cd and a heredoc script');
   for (const [i, row] of shellRows.entries()) await finish(row, shellCalls[i].id);
-  assert.match(text(shellRows[0], 160), /^\s*Read 1 file, searched for 1 pattern, edited 1 file, ran git status, python3 strip.py and playwright-cli screenshot ×2$/m);
+  assert.match(text(shellRows[0], 160), /^\s*Read 1 file, searched once, edited 1 file, ran 4 commands$/m);
   click(shellRows[0]);
-  assert.match(text(shellRows[4]), /● Bash\(cat > \/tmp\/strip.py ; python3 \/tmp\/strip.py\)|● Bash\(cat > \/tmp\/strip.py; python3/, 'an opened command drops its heredoc body');
+  assert.match(text(shellRows[0]), /● Bash\(cat > \/tmp\/strip.py ; python3 \/tmp\/strip.py\)|● Bash\(cat > \/tmp\/strip.py; python3/, 'an opened command drops its heredoc body');
   const shellSummary = async (command) => {
     now += 1000;
     await emit('message_start', {message: assistant([], 'Next', now)});
@@ -254,7 +260,7 @@ try {
     ['cd /work && (bun run typecheck 2>&1 | tail -15; echo "EXIT $?"); (bun run lint)', 'Ran bun run typecheck'],
     ['timeout 120 pi --version', 'Ran pi'],
     ["bun --env-file=.env -e 'import x from \"y\"; const a = 1; run(a)'", 'Ran bun'],
-    ['B=af2e48ae; rg -n "a; b && c" src | head', 'Searched for 1 pattern'],
+    ['B=af2e48ae; rg -n "a; b && c" src | head', 'Searched once'],
     ['S="python3 /tmp/stage.py"; log=$(mktemp /tmp/a.XXXX); bun test tests/a.test.ts > "$log" 2>&1', 'Ran bun test'],
     ['show(){ echo "$1"; sed -n "1,5p" $1; }\nshow a.ts', 'Read 1 file'],
     ["git -C '/tmp/a folder/repo' status --short", 'Ran git status'],
@@ -269,9 +275,53 @@ try {
     ['node --test tests/a.test.mjs', 'Ran node a.test.mjs'],
     ["node -e 'run(1)'", 'Ran node -e'],
     ['files=(a.ts "b c.ts"); docker run --rm mysql:8.4', 'Ran docker run'],
-    ['if rg -q foo src; then echo yes; fi # check; git push', 'Searched for 1 pattern'],
+    ['if rg -q foo src; then echo yes; fi # check; git push', 'Searched once'],
   ]) assert.equal(await shellSummary(command), summary, command);
-  console.log('PASS shell commands are summarized by what they do');
+  const waiting = async (command, timeout) => {
+    now += 1000;
+    await emit('message_start', {message: assistant([], 'Next', now)});
+    const part = {type: 'toolCall', id: `wait-${now}`, name: 'bash', arguments: {command, timeout}};
+    await emit('message_start', {message: assistant([part])});
+    const row = create(part);
+    const running = text(row, 160).trim().split(/\n\s*/);
+    await finish(row, part.id);
+    return [...running, text(row, 160).trim()];
+  };
+  const poll = "for i in {1..190}; do grep -q '^exit ' /tmp/claude/all.log && break; sleep 10; done; rg '^FAIL' /tmp/claude/all.log";
+  const then = "then $ rg '^FAIL' /tmp/claude/all.log";
+  assert.deepEqual(await waiting(poll, 1930), ['● Waiting…', `⎿  Waiting for all.log, up to 31m 40s, ${then}`, 'Searched once']);
+  assert.match((await waiting(poll, 300))[1], /up to 5m 0s/, 'the timeout ends a longer loop first');
+  assert.deepEqual(await waiting('cd /tmp && sleep 240; git status'), ['● Waiting…', '⎿  Waiting 4m 0s, then $ git status', 'Ran git status']);
+  assert.equal((await waiting('until curl -s localhost:3000/health; do sleep 1; done'))[1], '⎿  Waiting for localhost:3000');
+  assert.equal((await waiting('sleep 1; git status'))[0], '● Running git status…', 'a short pause is not a wait');
+  assert.match((await waiting('for f in a b; do bun test $f; sleep 20; done'))[0], /Running bun test/, 'a loop that never breaks does work');
+  const logFolder = mkdtempSync('/tmp/clean-tui-');
+  now += 1000;
+  await emit('message_start', {message: assistant([], 'Next', now)});
+  const audit = {type: 'toolCall', id: 'audit', name: 'bash', arguments: {command: `run-audit > ${logFolder}/audit.log 2>&1; echo "exit $?"`}};
+  await emit('message_start', {message: assistant([audit])});
+  const auditRow = create(audit);
+  await emit('tool_execution_start', {toolCallId: 'audit', toolName: 'bash', args: audit.arguments});
+  now += 312000;
+  assert.match(text(auditRow, 160), /⎿  5m 12s · \$ run-audit .*\n\s*No output yet$/, 'a long call shows how long it has run, and that it printed nothing');
+  writeFileSync(`${logFolder}/audit.log`, 'one\ntwo\nthree\nfour\n');
+  now += 1000;
+  assert.match(text(auditRow, 160), /5m 13s · .*\n\s*Output goes to .*audit.log\n\s*two\n\s*three\n\s*four$/, 'output sent to a file is read from there');
+  auditRow.updateResult({content: [{type: 'text', text: 'printed'}], isError: false}, true);
+  assert.match(text(auditRow, 160), /5m 13s · .*\n\s*printed$/, 'what the command prints itself comes first');
+  click(auditRow);
+  clickLine(auditRow, 2);
+  assert.match(text(auditRow, 160), /5m 13s · Bash[\s\S]*run-audit[\s\S]*⎿  printed\s*$/, 'an opened running call shows its output so far');
+  rmSync(logFolder, {recursive: true});
+  const looping = {type: 'toolCall', id: 'looping', name: 'codemode', arguments: {code: 'run()'}};
+  now += 1000;
+  await emit('message_start', {message: assistant([], 'Next', now)});
+  await emit('message_start', {message: assistant([looping])});
+  const loopingRow = create(looping);
+  await emit('tool_execution_start', {toolCallId: 'looping/1', toolName: 'bash', args: {command: 'bun test'}, parentToolCallId: 'looping'});
+  await emit('tool_execution_update', {toolCallId: 'looping/1', toolName: 'bash', args: {command: 'bun test'}, partialResult: {content: [{type: 'text', text: '3 pass'}]}});
+  assert.match(text(loopingRow), /⎿  \$ bun test\n\s*3 pass$/, 'a command inside a script shows its output too');
+  console.log('PASS shell commands are summarized by what they do, and waits by what they wait for');
 
   entries = [];
   components = [];
@@ -294,7 +344,7 @@ try {
   await emit('tool_execution_start', {toolCallId: 'script/2', toolName: 'edit', args: {path: '/tmp/lib.ts', edits: [{oldText: 'x', newText: 'y'}]}, parentToolCallId: 'script'});
   assert.match(text(sc), /● Update\(lib.ts\)$/, 'a running edit inside codemode shows its path straight away');
   await emit('tool_execution_end', {toolCallId: 'script/2', toolName: 'edit', result: {content: [], details: {diff: '-7 x\n+7 y'}}, isError: false, parentToolCallId: 'script'});
-  assert.match(text(rb), /Reading 2 files…$/m, 'a script is described by the calls it made');
+  assert.match(text(rb), /Reading 2 files… · 1 of 3 done$/m, "a script is described by the calls it made");
   assert.match(text(sc), /Update\(lib.ts\)\n.*Added 1 line, removed 1 line\n\s*7 -x\s*\n\s*7 \+y/, 'an edit inside codemode shows its diff under the hidden script');
   assert.doesNotMatch(text(sc), /codemode|tools\.read/, 'the script itself stays hidden');
   const scriptResult = {role: 'toolResult', toolCallId: 'script', toolName: 'codemode', timestamp: now, isError: false, content: [{type: 'text', text: 'done'}], details: {calls: []},
@@ -304,7 +354,8 @@ try {
   assert.equal((text(sc).match(/Update\(lib.ts\)/g) ?? []).length, 1, 'the record on the result does not repeat live edits');
   click(rb);
   assert.match(text(e), /Update\(src\/app.ts\)\n.*Added 1 line[\s\S]*2 -b/, 'opening the group keeps the diff view for edits');
-  assert.match(text(sc), /● Script\(await tools.read\(\{path: "x"\}\)[\s\S]*Update\(lib.ts\)[\s\S]*7 \+y\s*$/, 'opening the group shows the script on one line and still its edits, without its output under them');
+  assert.match(text(rb), /● Script\(Read 1 file\)/, 'opening the group summarizes the script');
+  assert.match(text(sc), /Update\(lib.ts\)[\s\S]*7 \+y\s*$/, 'and still shows its edits');
   ctx.ui.setToolsExpanded(true);
   assert.doesNotMatch(text(e), /Update\(src\/app.ts\)/, 'Ctrl+O hands edits back to Pi\'s own renderer');
   ctx.ui.setToolsExpanded(false);
@@ -445,6 +496,23 @@ try {
   assert.match(failedAttempt(`503 service unavailable ${'x'.repeat(200)}`).trim(), /^↻ 503 service unavailable x+…$/, 'a long retried error is cut to one row');
   assert.doesNotMatch(dropped, /^\s*Error: |bad record mac/m, 'only the start of a retried error shows, without Pi\'s red line');
   assert.match(failedAttempt('invalid x-api-key'), /Error: invalid x-api-key/, 'a failure Pi will not retry keeps its red error');
+  const pipe = {...assistant([], '', 123), stopReason: 'error', errorMessage: 'Connection error.: write EPIPE'};
+  const lost = {...pipe, timestamp: 456, errorMessage: 'Claude Code upstream connection lost before a response (status unknown)'};
+  const failure = new AssistantMessageComponent(pipe);
+  await emit('message_end', {message: pipe});
+  assert.deepEqual(failure.render(80), [], 'no retry row while waiting');
+  await emit('message_end', {message: assistant([], 'Recovered')});
+  await emit('agent_settled');
+  assert.deepEqual(failure.render(80), [], 'recovered attempt stays hidden');
+  await emit('message_end', {message: lost});
+  await emit('agent_settled');
+  assert.match(text(new AssistantMessageComponent(lost)), /Connection lost/, 'terminal failure remains visible');
+  entries = [pipe, lost, assistant([], 'Recovered')].map(entry);
+  await emit('session_start');
+  for (const message of [pipe, lost]) assert.deepEqual(new AssistantMessageComponent(message).render(80), []);
+  entries = [pipe, lost].map(entry);
+  await emit('session_start');
+  assert.match(text(new AssistantMessageComponent(lost)), /Connection lost/, 'terminal failure survives reload');
   console.log('PASS retried connection failures are quiet; final errors stay visible');
 
   entries = [];
@@ -458,6 +526,15 @@ try {
   ws.updateResult({content: [{type: 'text', text: 'final results'}], isError: false});
   assert.doesNotMatch(text(ws), /final results|127\.0\.0\.1/, 'its finished output folds away again');
   console.log('PASS package tools show progress while running');
+
+  const headings = (markdown, isStreaming = false) => extension.markdownTransformer.transformer(markdown, {isStreaming, messageType: 'assistant'}).replaceAll('\u2060', '');
+  const sections = new AssistantMessageComponent(assistant([], 'Done.\n\n**Removed**\n- one\n\n**Tests:** it builds.\n\n## Next\n\nMore.'), false, undefined, undefined, 1, [extension.markdownTransformer.transformer]);
+  assert.deepEqual(stripZones(sections.render(40).join('\n')).split('\n').map((line) => line.trim()), ['', '● Done.', '', 'Removed', '- one', '', 'Tests', 'It builds.', '', 'Next', 'More.'], 'a heading sits right on top of its section');
+  assert.equal(headings('Done.\n\n**Removed**\n- **Docs:** two\n\n**Tests:** it builds:\n- one'), 'Done.\n\n## Removed\n\n- **Docs:** two\n\n## Tests\n\nIt builds:\n- one', 'labels that start a section become headings');
+  assert.equal(headings('### Next'), '## Next');
+  for (const same of ['**Two files** changed.', '**A:** one\n**B:** two', '```\n\n**Raw**\n```', 'text\n**Label:** more']) assert.equal(headings(same), same);
+  assert.equal(headings('**Removed**', true), '**Removed**', 'a label still streaming waits for the rest of its line');
+  console.log('PASS section labels in replies are drawn as headings');
 
   let footerFactory;
   const footerCtx = {

@@ -11,14 +11,16 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Markdown, MouseRegion, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Container } from "@earendil-works/pi-tui";
-import { activityOf, shownCommand } from "./commands.ts";
+import { activityOf, shownCommand, waitIn } from "./commands.ts";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import footer from "./footer.ts";
 import compactOutput, { builtInTools, displayPath, subagentMessage } from "./renderers.ts";
 import { changedWords, markRanges, type Range } from "./word-diff.ts";
 
 const diffLineLimit = 30;
 const writePreviewLimit = 10;
-const outputPreviewLimit = 3;
+const liveOutputLimit = 3;
 /** Behind changed words, a step brighter than the row: Claude Code's dark theme colors, which Pi themes have no token for. */
 const changedWordBackground = { toolSuccessBg: "\x1b[48;2;4;71;0m", toolErrorBg: "\x1b[48;2;92;2;0m" };
 
@@ -29,18 +31,27 @@ type Group = {
 	full: boolean;
 };
 
-type Row = {
-	group: Group;
+type RunningCall = {
 	name: string;
 	args: Record<string, unknown>;
+	/** When it started running, unknown for calls from a resumed session. */
+	startedAt?: number;
+	/** What it returned so far, shown while it runs and when the call is clicked in an opened group. */
+	output: string;
+};
+
+type Row = RunningCall & {
+	group: Group;
 	pending: boolean;
 	failed: boolean;
 	endedAt?: number;
+	/** Clicked open in its group's list, showing the whole call and its output. */
+	opened: boolean;
 	redraw?: () => void;
 	/** What the calls this call made itself did, such as the calls inside a codemode script (see activityOf). */
 	nestedNames: string[];
-	/** The nested call that started last, for the running line. */
-	currentNested?: { name: string; args: Record<string, unknown> };
+	/** Nested calls still running, by id. */
+	runningNested: Map<string, RunningCall>;
 	/** File changes shown even when the group is collapsed: the call's own, or those it made. */
 	fileChanges: FileChange[];
 	/** Positions in `fileChanges` of the ones clicked open, shown in full. */
@@ -124,6 +135,50 @@ function resultText(result: { content?: { type: string; text?: string }[] } | un
 		.join("\n");
 }
 
+/** Text safe to place in a row: no escape codes or control characters, and tabs as spaces. */
+function plainLines(text: string): string[] {
+	return stripVTControlCharacters(text).replace(/\r\n?/g, "\n").replace(/\t/g, "   ").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").trimEnd().split("\n");
+}
+
+const readLogs = new WeakMap<RunningCall, { readAt: number; log?: { path: string; text: string } }>();
+
+/** The end of the file a running command sends its output to, as in `bun test > /tmp/test.log`, read at most once a second. */
+function redirectedLog(call: RunningCall): { path: string; text: string } | undefined {
+	if (call.name !== "bash" || typeof call.args.command !== "string" || call.startedAt === undefined) return undefined;
+	const known = readLogs.get(call);
+	if (known && Date.now() - known.readAt < 1000) return known.log;
+	let newest: { path: string; size: number; mtimeMs: number } | undefined;
+	// `2>` alone only holds errors, so it doesn't count.
+	for (const [, , path] of shownCommand(call.args.command).matchAll(/(?:^|[^<>\d]|\b1)>>?\s*(["']?)(\/[^\s"'`$;&|()<>]+)\1/g)) {
+		const stats = statSync(path, { throwIfNoEntry: false });
+		// An older file is from an earlier run.
+		if (stats?.isFile() && stats.mtimeMs >= call.startedAt && stats.mtimeMs > (newest?.mtimeMs ?? 0)) newest = { path, size: stats.size, mtimeMs: stats.mtimeMs };
+	}
+	let log: { path: string; text: string } | undefined;
+	if (newest) {
+		try {
+			const file = openSync(newest.path, "r");
+			try {
+				const buffer = Buffer.alloc(Math.min(newest.size, 4096));
+				const length = readSync(file, buffer, 0, buffer.length, newest.size - buffer.length);
+				log = { path: newest.path, text: buffer.toString("utf8", 0, length) };
+			} finally {
+				closeSync(file);
+			}
+		} catch {
+			// The command can remove its log or make it unreadable at any moment.
+		}
+	}
+	readLogs.set(call, { readAt: Date.now(), log });
+	return log;
+}
+
+/** `5m 12s · ` before a call that has run for a while. */
+function elapsedPrefix(call: RunningCall): string {
+	const elapsed = call.startedAt === undefined ? 0 : Date.now() - call.startedAt;
+	return elapsed >= 5000 ? `${formatDuration(elapsed)} · ` : "";
+}
+
 /** Pi's own assistant-message renderer, kept so a reload wraps it once rather than wrapping the wrapper. */
 const unpatchedRenderKey = Symbol.for("clean-tui.renderAssistantMessage");
 const unpatchedLinesKey = Symbol.for("clean-tui.renderAssistantLines");
@@ -150,6 +205,36 @@ type PatchableAssistantMessage = {
 	[unpatchedLinesKey]?: PatchableAssistantMessage["render"];
 };
 
+/** Invisible mark at the end of a heading, so the blank line Pi draws under it can be found and dropped. */
+const headingMark = "\u2060";
+
+/**
+ * Turn the bold labels that start sections of a reply, `**Removed**` or `**Tests:** it builds`, into headings, which
+ * the theme colors. Deeper headings become second-level ones, since Pi prints their `###`.
+ */
+function sectionHeadings(markdown: string, isStreaming: boolean): string {
+	const lines = markdown.split("\n");
+	let fence: string | undefined;
+	return lines
+		.map((line, index) => {
+			const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+			if (marker && !fence) fence = marker;
+			else if (marker && fence && marker.startsWith(fence)) fence = undefined;
+			if (marker || fence) return line;
+			if (/^#{1,6} +\S/.test(line)) return line.trimEnd().replace(/^#{3,}/, "##") + headingMark;
+			if (index > 0 && lines[index - 1].trim()) return line;
+			const [, label, text] = /^\*\*([^*]{1,40})\*\*(?:\s+(\S.*))?\s*$/.exec(line) ?? [];
+			if (!label) return line;
+			const heading = `## ${label.replace(/:$/, "")}${headingMark}`;
+			// The rest of the line may still be on its way.
+			if (!text) return isStreaming && index === lines.length - 1 ? line : `${heading}\n`;
+			// Bold words without a colon start a sentence, and labels on consecutive lines are a list.
+			if (!label.endsWith(":") || lines[index + 1]?.startsWith("**")) return line;
+			return `${heading}\n\n${text.replace(/^[a-z]+(?=[\s,])/, (word) => word.charAt(0).toUpperCase() + word.slice(1))}`;
+		})
+		.join("\n");
+}
+
 /** Visible text of a rendered line, without colors, links or terminal zone marks. */
 function plainText(line: string): string {
 	return line.replace(/\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
@@ -162,11 +247,41 @@ function formatDuration(milliseconds: number): string {
 	return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** What a shell call that starts by waiting waits for, as in `Waiting for build.log, up to 5m 0s, then $ tail build.log`. */
+function describeWait(name: string, args: Record<string, unknown> | undefined): string | undefined {
+	const wait = name === "bash" && typeof args?.command === "string" ? waitIn(args.command) : undefined;
+	if (!wait) return undefined;
+	const then = wait.rest ? `, then $ ${wait.rest}` : "";
+	if (!wait.loop) return `Waiting ${formatDuration(wait.seconds! * 1000)}${then}`;
+	// The call's timeout can end the loop first.
+	const limit = Math.min(wait.seconds ?? Infinity, typeof args?.timeout === "number" ? args.timeout : Infinity);
+	return `Waiting${wait.target ? ` for ${wait.target}` : ""}${Number.isFinite(limit) ? `, up to ${formatDuration(limit * 1000)}` : ""}${then}`;
+}
+
 export default function (pi: ExtensionAPI) {
 	const rows = new Map<string, Row>();
 	let mutedColor = (text: string) => text;
 
-	// Pi prints every failed attempt in red, even one it is about to retry. A failure Pi retries
+	// Hide empty network failures while Pi retries. Keep the last one if the turn ends
+	// without recovery, including when replaying history with retries disabled.
+	const quietAttempts = new Set<number>();
+	let pendingFailure: number | undefined;
+	function finishRetries() {
+		if (pendingFailure !== undefined) quietAttempts.delete(pendingFailure);
+		pendingFailure = undefined;
+	}
+	function trackRetry(message: AgentMessage) {
+		if (message.role === "user") finishRetries();
+		if (message.role !== "assistant") return;
+		if (message.stopReason === "aborted") return finishRetries();
+		pendingFailure = undefined;
+		if (message.stopReason !== "error" || message.content.length || !isRetryableAssistantError(message)) return;
+		if (!/^(?:Connection error\.?: (?:write EPIPE|other side closed)|Claude Code upstream connection lost before a response)/i.test(message.errorMessage ?? "")) return;
+		pendingFailure = message.timestamp;
+		quietAttempts.add(message.timestamp);
+	}
+
+	// Pi prints every failed attempt in red. Any other failure Pi retries
 	// becomes one dim line that keeps the start of the error; when every retry fails, Pi reports the
 	// final error in red itself. That report isn't saved, and Pi skips retrying when retries are off,
 	// so the dim line never claims a retry happened. Context overflows match the retry patterns but go
@@ -198,12 +313,16 @@ export default function (pi: ExtensionAPI) {
 	// tool summaries, and cached per frame so unchanged messages stay cheap.
 	const renderAssistantLines = (assistantMessagePrototype[unpatchedLinesKey] ??= assistantMessagePrototype.render);
 	const renderWithBullet: PatchableAssistantMessage["render"] = function (this: PatchableAssistantMessage, width) {
+		if (this.lastMessage?.stopReason === "error" && !this.lastMessage.content.length && quietAttempts.has(this.lastMessage.timestamp)) return [];
 		const hasText = this.lastMessage?.content.some((part) => part.type === "text" && part.text.trim());
 		if (!hasText || width < 4) return renderAssistantLines.call(this, width);
 		const lines = renderAssistantLines.call(this, width - 2);
 		if (this.bulletedLines?.source === lines) return this.bulletedLines.lines;
 		const firstText = lines.findIndex((line) => plainText(line).trim());
-		const bulleted = lines.map((line, index) => (index === firstText ? " ●" : "  ") + line);
+		const bulleted = lines.flatMap((line, index) => {
+			if (index > 0 && lines[index - 1].includes(headingMark) && !plainText(line).trim()) return [];
+			return [(index === firstText ? " ●" : "  ") + line.replace(headingMark, "")];
+		});
 		this.bulletedLines = { source: lines, lines: bulleted };
 		return bulleted;
 	};
@@ -260,7 +379,10 @@ export default function (pi: ExtensionAPI) {
 			args: args ?? {},
 			pending: true,
 			failed: false,
+			output: "",
+			opened: false,
 			nestedNames: [],
+			runningNested: new Map(),
 			fileChanges: [],
 			openedChanges: new Set(),
 			nestedSeenLive: false,
@@ -326,6 +448,8 @@ export default function (pi: ExtensionAPI) {
 		userMessagePrototype.render = renderWithPrompt;
 		skillMessagePrototype.updateDisplay = updateCompactSkillDisplay;
 		rows.clear();
+		quietAttempts.clear();
+		pendingFailure = undefined;
 		if (ctx.mode === "tui") {
 			const ui = ctx.ui;
 			mutedColor = (text) => ui.theme.fg("muted", text);
@@ -337,11 +461,13 @@ export default function (pi: ExtensionAPI) {
 		for (const entry of ctx.sessionManager.buildContextEntries()) {
 			if (entry.type === "message") {
 				assistantHasText = false;
+				trackRetry(entry.message);
 				observeMessage(entry.message);
 			} else if (entry.type === "compaction" || entry.type === "branch_summary" || entry.type === "custom_message") {
 				active = undefined;
 			}
 		}
+		finishRetries();
 	}
 
 	pi.on("session_start", (_event, ctx) => restore(ctx));
@@ -362,6 +488,7 @@ export default function (pi: ExtensionAPI) {
 		turnStartedAt ??= Date.now();
 	});
 	pi.on("agent_settled", (event) => {
+		finishRetries();
 		if (turnStartedAt === undefined) return;
 		const endedAt = Date.now();
 		pi.appendEntry("clean-tui-turn", { durationMs: endedAt - turnStartedAt, endedAt, aborted: event.aborted });
@@ -378,14 +505,17 @@ export default function (pi: ExtensionAPI) {
 		observeMessage(event.message);
 	});
 	pi.on("message_update", (event) => observeMessage(event.message));
-	pi.on("message_end", (event) => observeMessage(event.message));
+	pi.on("message_end", (event) => {
+		trackRetry(event.message);
+		observeMessage(event.message);
+	});
 	pi.on("tool_execution_start", (event) => {
 		if (event.parentToolCallId) {
 			const row = rowOfNested(event.parentToolCallId);
 			if (!row) return;
 			row.nestedSeenLive = true;
 			row.nestedNames.push(activityOf(event.toolName, event.args));
-			row.currentNested = { name: event.toolName, args: event.args };
+			row.runningNested.set(event.toolCallId, { name: event.toolName, args: event.args, startedAt: Date.now(), output: "" });
 			if (isFileTool(event.toolName)) {
 				const change = fileChangeFrom(event.toolName, event.args, { pending: true, failed: false });
 				row.fileChanges.push(change);
@@ -395,11 +525,18 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const row = addCall(event.toolCallId, event.toolName, event.args, Date.now());
+		row.startedAt = Date.now();
 		redraw(row.group);
+	});
+	// Pi hands a call's own output to its row; what a script's calls print only arrives here.
+	pi.on("tool_execution_update", (event) => {
+		const nested = rows.get(event.toolCallId.split("/")[0])?.runningNested.get(event.toolCallId);
+		if (nested) nested.output = resultText(event.partialResult);
 	});
 	pi.on("tool_execution_end", (event) => {
 		if (event.parentToolCallId) {
 			const row = rowOfNested(event.parentToolCallId);
+			row?.runningNested.delete(event.toolCallId);
 			const nested = nestedChanges.get(event.toolCallId);
 			nestedChanges.delete(event.toolCallId);
 			if (!row || !nested || !isFileTool(event.toolName)) return;
@@ -429,7 +566,10 @@ export default function (pi: ExtensionAPI) {
 		if (row.group.full !== full) {
 			row.group.full = full;
 			row.group.opened = full;
-			for (const call of row.group.calls) call.openedChanges.clear();
+			for (const call of row.group.calls) {
+				call.openedChanges.clear();
+				call.opened = false;
+			}
 		}
 		return row.group.opened;
 	}
@@ -437,13 +577,16 @@ export default function (pi: ExtensionAPI) {
 	/** "Read 3 files, ran 2 commands, called web_search": what the group's hidden calls did, or are doing. */
 	function describeCalls(calls: Row[], running: boolean): string {
 		const counts = new Map<string, number>();
-		for (const call of calls) {
+		const names = calls.flatMap((call) =>
 			// A script's own calls say what it did; edits and writes are shown on their own.
-			const names =
-				call.name !== "codemode" ? [activityOf(call.name, call.args), ...call.nestedNames] : call.nestedNames.length ? call.nestedNames : ["script"];
-			for (const name of names) {
-				if (!isFileTool(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
-			}
+				call.pending && describeWait(call.name, call.args) ? ["wait"] : call.name !== "codemode" ? [activityOf(call.name, call.args), ...call.nestedNames] : call.nestedNames.length ? call.nestedNames : ["script"],
+		);
+		// Listing folders is part of searching, and only named when nothing was searched.
+		const searched = names.includes("grep") || names.includes("find");
+		for (const name of names) {
+			if (isFileTool(name)) continue;
+			const counted = searched && (name === "find" || name === "ls") ? "grep" : name;
+			counts.set(counted, (counts.get(counted) ?? 0) + 1);
 		}
 		function plural(count: number, noun: string): string {
 			return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -451,8 +594,6 @@ export default function (pi: ExtensionAPI) {
 		// [past tense, while running, noun]
 		const verbs: Record<string, [string, string, string]> = {
 			read: ["read", "reading", "file"],
-			grep: ["searched for", "searching for", "pattern"],
-			find: ["searched for", "searching for", "pattern"],
 			ls: ["listed", "listing", "folder"],
 			bash: ["ran", "running", "command"],
 			"shell edit": ["edited", "editing", "file"],
@@ -461,13 +602,15 @@ export default function (pi: ExtensionAPI) {
 			subagent_send: ["sent", "sending", "subagent message"],
 			subagent_stop: ["stopped", "stopping", "subagent"],
 		};
-		// Shell commands share one phrase naming what ran, in the order it first ran: "ran git status, python3 ×2".
-		const commandLabels = [...counts].filter(([name]) => name.startsWith("bash:")).map(([name, count]) => `${name.slice(5)}${count > 1 ? ` ×${count}` : ""}`);
-		const shownLabels = commandLabels.length > 3 ? [...commandLabels.slice(0, 2), `${commandLabels.length - 2} more`] : commandLabels;
-		const commandPhrase = `${running ? "running" : "ran"} ${shownLabels.length > 1 ? `${shownLabels.slice(0, -1).join(", ")} and ${shownLabels.at(-1)}` : shownLabels[0]}`;
-		const firstCommand = [...counts.keys()].find((name) => name.startsWith("bash:"));
+		// One command is named, "ran git status"; several are only counted, since opening the group lists them.
+		const commands = [...counts].filter(([name]) => name.startsWith("bash:"));
+		const commandCount = commands.reduce((total, [, count]) => total + count, 0);
+		const commandPhrase = `${running ? "running" : "ran"} ${commandCount === 1 ? commands[0][0].slice(5) : plural(commandCount, "command")}`;
+		const firstCommand = commands[0]?.[0];
 		const phrases = [...counts].flatMap(([name, count]) => {
 			if (name.startsWith("bash:")) return name === firstCommand ? [commandPhrase] : [];
+			if (name === "wait") return ["waiting"];
+			if (name === "grep") return [`${running ? "searching" : "searched"}${count > 1 ? ` ${count} times` : running ? "" : " once"}`];
 			const verb = verbs[name];
 			// Starts and stops have no row of their own, so the summary says which subagents.
 			const names = name === "subagent_start" || name === "subagent_stop" ? calls.filter((call) => call.name === name).map((call) => call.args?.name).filter(Boolean) : [];
@@ -496,8 +639,11 @@ export default function (pi: ExtensionAPI) {
 				const owner = row.group.calls.find((call) => !isFileTool(call.name)) === row;
 				const pinned = subagentMessage(name, args) !== undefined;
 				let drawnChanges = new WeakMap<FileChange, { key: string; lines: string[]; shortened: boolean }>();
-				/** Which lines of the last frame hold a change that a click opens or closes. */
-				let clickableChanges: { index: number; start: number; end: number }[] = [];
+				let drawnCalls = new WeakMap<Row, { key: unknown[]; lines: string[] }>();
+				/** Which lines of the last frame hold a call or change that a click opens or closes. */
+				let clickable: { start: number; end: number; toggle: () => void }[] = [];
+				/** How many lines of the last frame come before Pi's own renderer. */
+				let summaryLines = 0;
 				function pad(width: number): number {
 					return Math.min(context.outputPad, Math.floor(width / 2));
 				}
@@ -509,17 +655,61 @@ export default function (pi: ExtensionAPI) {
 					const activity = describeCalls(calls, calls.some((call) => call.pending));
 					if (!activity) return undefined;
 					const failed = calls.filter((call) => call.failed).length;
-					return theme.fg("muted", activity) + (failed ? theme.fg("muted", " · ") + theme.fg("error", `${failed} failed`) : "");
+					const done = calls.filter((call) => !call.pending).length;
+					const progress = done && done < calls.length ? ` · ${done} of ${calls.length} done` : "";
+					// Failed calls are often a search without matches, so red waits for the opened list.
+					return theme.fg("muted", activity + progress + (failed ? ` · ${failed} failed` : ""));
 				}
 
-				/** While the group runs, what its latest running call is doing, shown under the summary. */
-				function runningDetail(): string | undefined {
-					if (!owner || !groupSummary()) return undefined;
+				/** A line of the opened group, on a background from edge to edge that shows where the group ends. */
+				function panelLine(line: string, width: number): string {
+					const fitted = truncateToWidth(line, width, "");
+					const filled = fitted + " ".repeat(Math.max(0, width - visibleWidth(fitted)));
+					// Cutting a line resets its colors, which would end the background early.
+					return theme.bg("toolPendingBg", filled.replace(/\x1b\[(?:0|49)?m/g, (reset) => reset + theme.getBgAnsi("toolPendingBg")));
+				}
+
+				/** One call in an opened group: `● Bash(git status)` on one line, or all of the call and its output once clicked. */
+				function renderListedCall(call: Row, width: number): string[] {
+					const indent = " ".repeat(pad(width) + 2);
+					const textWidth = Math.max(1, width - indent.length - 2 - pad(width));
+					const { tool, detail } = call.name === "codemode" && call.nestedNames.length
+						? { tool: "Script", detail: describeCalls([call], call.pending) }
+						: describeCall(call.name, call.args, context.cwd);
+					const dot = theme.fg(call.pending ? "muted" : call.failed ? "error" : "success", "●");
+					const elapsed = call.pending ? theme.fg("muted", elapsedPrefix(call)) : "";
+					const title = `${elapsed}${theme.bold(tool)}${detail ? `(${plainLines(detail).join(" ")})` : ""}`;
+					if (!call.opened) return [panelLine(`${indent}${dot} ${truncateToWidth(title, textWidth, theme.fg("muted", "…"))}`, width)];
+
+					const source = call.name === "bash" ? call.args.command : call.name === "codemode" ? call.args.code : undefined;
+					const input = typeof source === "string"
+						? highlightCode(plainLines(source).join("\n"), call.name === "bash" ? "bash" : "javascript")
+						: Object.entries(call.args)
+								.filter(([key]) => key !== "path" && key !== "file_path")
+								.flatMap(([key, value]) => plainLines(`${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`));
+					const lines = [...wrapTextWithAnsi(typeof source === "string" ? elapsed + theme.bold(tool) : title, textWidth), ...input.flatMap((line) => wrapTextWithAnsi(line, textWidth))]
+						.map((line, index) => `${indent}${index === 0 ? dot : " "} ${line}`);
+					const output = plainLines(call.output || (call.pending ? redirectedLog(call)?.text || "No output yet" : "Done"))
+						.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, textWidth - 3)))
+						.map((line, index) => `${indent}  ${index === 0 ? theme.fg("muted", "⎿") : " "}  ${theme.fg("muted", line)}`);
+					return lines.concat(output).map((line) => panelLine(line, width));
+				}
+
+				/** While the group runs, what its latest running call is doing and the end of its output, shown under the summary. */
+				function runningDetail(): string[] {
 					const running = row.group.calls.findLast((call) => call.pending);
-					if (!running) return undefined;
-					const call = running.currentNested ?? running;
+					if (!running) return [];
+					const call = [...running.runningNested.values()].at(-1) ?? running;
 					const { tool, detail } = describeCall(call.name, call.args, context.cwd);
-					return call.name === "bash" ? `$ ${detail}` : detail || tool;
+					const elapsed = elapsedPrefix(call);
+					const lines = [elapsed + (describeWait(call.name, call.args) ?? (call.name === "bash" ? `$ ${detail}` : detail || tool)).replace(/\s+/g, " ")];
+					if (call.name !== "bash") return lines;
+					const log = call.output.trim() ? undefined : redirectedLog(call);
+					if (log) lines.push(`Output goes to ${displayPath(log.path, context.cwd)}`);
+					const output = plainLines(log?.text ?? call.output).filter((line) => line.trim()).slice(-liveOutputLimit);
+					if (output.length) lines.push(...output);
+					else if (elapsed) lines.push("No output yet");
+					return lines;
 				}
 
 				/** `shortened` says whether lines or parts of them were left out, which `inFull` shows. */
@@ -654,7 +844,8 @@ export default function (pi: ExtensionAPI) {
 						render(width) {
 							const opened = visible(row);
 							const lines: string[] = [];
-							clickableChanges = [];
+							clickable = [];
+							const listed = opened && !row.group.full;
 							const summary = groupSummary();
 							// Summaries line up with reply text, two columns in from the bullets.
 							const summaryIndent = pad(width) + 2;
@@ -662,12 +853,28 @@ export default function (pi: ExtensionAPI) {
 								// A running group gets a grey bullet, like a reply, so the current step stands out.
 								const bullet = row.group.calls.some((call) => call.pending) ? theme.fg("muted", "●") + " " : "  ";
 								lines.push(" ".repeat(pad(width)) + bullet + truncateToWidth(summary, width - summaryIndent - pad(width), theme.fg("muted", "…")));
-								const detail = runningDetail();
-								if (detail) {
-									const line = `${theme.fg("muted", "⎿")}  ${theme.fg("dim", detail.replace(/\s+/g, " "))}`;
-									lines.push(" ".repeat(summaryIndent) + truncateToWidth(line, width - summaryIndent - pad(width), theme.fg("muted", "…")));
+								if (listed) {
+									lines[0] = panelLine(lines[0], width);
+									for (const call of row.group.calls) {
+										if (isFileTool(call.name)) continue;
+										// Wrapping long output is slow, so a call is drawn again only when what it shows changes.
+										const key = [width, call.opened, call.pending, call.failed, call.args, call.output, call.nestedNames.length];
+										let drawn = drawnCalls.get(call);
+										if (!drawn || call.pending || drawn.key.some((value, index) => value !== key[index])) {
+											drawn = { key, lines: renderListedCall(call, width) };
+											drawnCalls.set(call, drawn);
+										}
+										clickable.push({ start: lines.length, end: lines.length + drawn.lines.length, toggle: () => (call.opened = !call.opened) });
+										for (const line of drawn.lines) lines.push(line);
+									}
+								} else {
+									for (const [index, detail] of runningDetail().entries()) {
+										const line = `${index === 0 ? theme.fg("muted", "⎿") : " "}  ${theme.fg("dim", detail)}`;
+										lines.push(" ".repeat(summaryIndent) + truncateToWidth(line, width - summaryIndent - pad(width), theme.fg("muted", "…")));
+									}
 								}
 							}
+							summaryLines = lines.length;
 							// Ctrl+O shows every call in full through Pi's own renderers.
 							if (opened && row.group.full) {
 								lines.push(...content.render(width));
@@ -676,15 +883,7 @@ export default function (pi: ExtensionAPI) {
 							const changes = isFileTool(name)
 								? [row.fileChanges[0] ?? fileChangeFrom(name, args as Record<string, unknown>, { pending: row.pending, failed: row.failed })]
 								: row.fileChanges;
-							// An opened group lists its calls as Claude Code does, `● Bash(git status)`, with the output under each.
-							if (!isFileTool(name) && opened) {
-								const { tool, detail } = describeCall(name, args as Record<string, unknown>, context.cwd);
-								const dot = theme.fg(row.pending ? "muted" : row.failed ? "error" : "success", "●");
-								const title = `${dot} ${theme.bold(tool)}${detail ? `(${detail})` : ""}`;
-								if (lines.length) lines.push("");
-								lines.push(" ".repeat(pad(width)) + truncateToWidth(title, Math.max(1, width - pad(width) * 2), theme.fg("muted", "…")));
-							}
-							else if (!isFileTool(name) && pinned) lines.push(...content.render(width));
+							if (pinned && !opened) lines.push(...content.render(width));
 							for (const [index, change] of changes.entries()) {
 								const inFull = row.openedChanges.has(index);
 								// Separate each diff from whatever this row already shows: the summary, the script row or another diff.
@@ -697,7 +896,10 @@ export default function (pi: ExtensionAPI) {
 									drawn = { key, ...renderFileChange(change, width, opened, inFull) };
 									drawnChanges.set(change, drawn);
 								}
-								if (drawn.shortened || inFull) clickableChanges.push({ index, start: lines.length, end: lines.length + drawn.lines.length });
+								if (drawn.shortened || inFull) {
+									const toggle = () => row.openedChanges.delete(index) || row.openedChanges.add(index);
+									clickable.push({ start: lines.length, end: lines.length + drawn.lines.length, toggle });
+								}
 								lines.push(...drawn.lines);
 							}
 							return lines;
@@ -706,22 +908,22 @@ export default function (pi: ExtensionAPI) {
 							content.invalidate();
 							// A theme change recolors everything.
 							drawnChanges = new WeakMap();
+							drawnCalls = new WeakMap();
 						},
 						handleMouse(event) {
-							const summaryLines = (groupSummary() ? 1 : 0) + (runningDetail() ? 1 : 0);
 							if (summaryLines && event.y === 0) return undefined;
 							const y = event.y - summaryLines;
 							const height = event.height - summaryLines;
-							// An opened group (not Ctrl+O) draws its own one-line title, with nothing inside to click.
-							if (visible(row) && !row.group.full && !isFileTool(name)) return undefined;
+							// Pi's own renderer is only on screen with Ctrl+O.
+							if (!visible(row) || !row.group.full) return undefined;
 							return content.handleMouse?.({ ...event, y, height });
 						},
 					},
 					(event) => {
 						if (event.type !== "click" || event.button !== "left") return undefined;
-						const clicked = clickableChanges.find(({ start, end }) => event.y >= start && event.y < end);
+						const clicked = clickable.find(({ start, end }) => event.y >= start && event.y < end);
 						if (clicked) {
-							if (!row.openedChanges.delete(clicked.index)) row.openedChanges.add(clicked.index);
+							clicked.toggle();
 							redraw(row.group);
 							return { handled: true };
 						}
@@ -736,6 +938,7 @@ export default function (pi: ExtensionAPI) {
 				const content = renderResult(result, options, theme, context);
 				const row = rows.get(context.toolCallId);
 				if (!row) return content;
+				row.output = resultText(result) || (result.content?.some((part) => part.type === "image") ? "Image" : "");
 				// The edit tool's result carries Pi's diff with real line numbers.
 				if (isFileTool(name) && !options.isPartial) {
 					const diff = typeof result.details?.diff === "string" ? result.details.diff : undefined;
@@ -751,27 +954,8 @@ export default function (pi: ExtensionAPI) {
 				return {
 					render: (width) => {
 						const inProgress = options.isPartial && !builtInTools.has(name);
-						if (inProgress || row.group.full) return inProgress || visible(row) ? content.render(width) : [];
-						if (!visible(row) || isFileTool(name)) return [];
-						// An opened group shows the start of each call's output under its title, as Claude Code does.
-						// A script's diffs already say what it did, and its output would sit under them.
-						if (row.pending || row.fileChanges.length) return [];
-						const padding = Math.min(context.outputPad, Math.floor(width / 2));
-						const output = resultText(result).replace(/\t/g, "   ").replace(/\s+$/, "");
-						const outputLines = output ? output.split("\n") : [];
-						const hasImage = result.content?.some((part) => part.type === "image");
-						const preview =
-							name === "read" && !row.failed
-								? [hasImage ? "Read image" : `Read ${outputLines.length} line${outputLines.length === 1 ? "" : "s"}`]
-								: outputLines.length
-									? outputLines.slice(0, outputPreviewLimit)
-									: ["Done"];
-						if (name !== "read" && outputLines.length > outputPreviewLimit) preview.push(`… +${outputLines.length - outputPreviewLimit} lines`);
-						const color = row.failed ? "error" : "muted";
-						return preview.map((line, index) => {
-							const prefix = " ".repeat(padding + 2) + (index === 0 ? `${theme.fg("muted", "⎿")}  ` : "   ");
-							return prefix + truncateToWidth(theme.fg(color, line), Math.max(1, width - padding * 2 - 5), theme.fg("muted", "…"));
-						});
+						// Otherwise the output is in the opened group's list, under its call.
+						return inProgress || (visible(row) && row.group.full) ? content.render(width) : [];
 					},
 					invalidate: () => content.invalidate(),
 					handleMouse: (event) => content.handleMouse?.(event),
@@ -779,6 +963,8 @@ export default function (pi: ExtensionAPI) {
 			},
 		};
 	});
+
+	pi.registerMarkdownTransformer((markdown, { isStreaming }) => sectionHeadings(markdown, isStreaming), { messageTypes: ["assistant"] });
 
 	// The group resolver wraps the per-call compact renderer, preserving its detailed view and lifecycle.
 	compactOutput(pi);

@@ -17,6 +17,40 @@ export function shownCommand(command: string): string {
 		.replace(/\s*\n\s*/g, "; ");
 }
 
+type Wait = {
+	/** What it checks, such as `build.log` or `localhost:3000`. */
+	target?: string;
+	/** How long it sleeps, or the most a loop sleeps when its rounds are counted. */
+	seconds?: number;
+	loop: boolean;
+	/** The command that runs afterwards. */
+	rest: string;
+};
+
+/** The wait a command starts with: `sleep 60`, or a loop that sleeps until a check passes. */
+export function waitIn(command: string): Wait | undefined {
+	const text = shownCommand(command).replace(/^(?:\w+=\S*\s*;\s*)+/, "");
+	const sleep = text.match(/^sleep\s+(\d+)\s*(?:;|&&|$)/);
+	// A short pause isn't what the command is about.
+	if (sleep) return Number(sleep[1]) < 10 ? undefined : { seconds: Number(sleep[1]), loop: false, rest: text.slice(sleep[0].length).trim() };
+	const loop = text.match(/^(?:for\s+\w+\s+in\s+([^;]+)|(?:while|until)\s(.*?));\s*do\b((?:(?!;\s*done\b).)*?)\bsleep\s+([\d.]+)\s*;\s*done\b/);
+	if (!loop) return undefined;
+	const [whole, rounds, condition, body, pause] = loop;
+	// A `for` loop that never breaks repeats work rather than waiting.
+	if (rounds && !/\bbreak\b/.test(body)) return undefined;
+	const check = condition ?? body;
+	const file = check.match(/(?:^|[\s;&|])(?:grep|rg|test|\[)\s([^;&|]*)/)?.[1].replace(/\s\d?>.*$|\s*\]\s*$/g, "").trim().split(/\s+/).at(-1);
+	const target = check.match(/\b(?:localhost|127\.0\.0\.1):\d+/)?.[0] ?? file?.replace(/["']/g, "").split("/").at(-1);
+	const range = rounds?.match(/^\{(\d+)\.\.(\d+)\}|^\$\(seq\s+(?:(\d+)\s+)?(\d+)\)/);
+	const count = range ? Number(range[2] ?? range[4]) - Number(range[1] ?? range[3] ?? 1) + 1 : undefined;
+	return {
+		target: target && /^[\w.:@-]+$/.test(target) ? target : undefined,
+		seconds: count && count * Number(pause),
+		loop: true,
+		rest: text.slice(whole.length).replace(/^\s*(?:;|&&)/, "").trim(),
+	};
+}
+
 /** Where the quoted string, backticks or `$(…)` starting at `start` ends, or the end of the text when it never closes. */
 function endOfQuoted(text: string, start: number): number {
 	const substitution = text.startsWith("$(", start);
@@ -209,7 +243,8 @@ export function activityOf(name: string, args: Record<string, unknown> | undefin
 }
 
 function shellActivity(command: string): string {
-	const words = mainCommand(command);
+	// What follows a wait says more than the check it repeats.
+	const words = mainCommand(waitIn(command)?.rest || command);
 	if (!words) return "bash:command";
 	const program = words[0].split("/").at(-1) ?? "";
 	if ((program === "sed" || program === "perl") && words.some((word) => /^-[a-zA-Z]*i(?:\.\w+)?$/.test(word))) return "shell edit";
