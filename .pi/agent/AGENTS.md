@@ -2,6 +2,7 @@
 
 - Lead with the result or the answer. No preamble and no recap at the end. While working, write a short line only when you find something important, change direction or hit a blocker.
 - Keep it short: one to three sentences for a simple question, and only what I need to know or act on after a change. Leave out details of the code I didn't ask about.
+- Be terse after finishing work too: aim for under 100 words, even for a big task. Say what changed for me, then only what's broken, risky or needs my decision. Don't list everything you did, explain how it works or offer extras; I'll ask.
 - Use headings, bullets and tables only when the content needs them.
 - Never shorten away failed tests, errors, skipped steps, risks or a question I have to answer. Give full detail when I ask for it.
 
