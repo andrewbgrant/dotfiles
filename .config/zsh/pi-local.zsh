@@ -4,7 +4,7 @@
 
 PI_LOCAL_MODEL="Jundot/Qwen4-35B-A3B-oQ3h-mtp"
 PI_LOCAL_DRAFT="$HOME/.splash/drafts/Qwen4-35B-A3B-DFlash2"
-PI_LOCAL_CONTEXT="256K"
+PI_LOCAL_CONTEXT="128K"
 PI_LOCAL_PORT=8040
 PI_LOCAL_LOG="$HOME/Library/Logs/splash-pi-local.log"
 # One file per shell running pi-local, named by its PID.
@@ -30,6 +30,8 @@ pi-local-serve() {
     nohup "$bin" serve \
       --model "$PI_LOCAL_MODEL" \
       --draft-model "$PI_LOCAL_DRAFT" \
+      --offline \
+      --language-only \
       --max-context "$PI_LOCAL_CONTEXT" \
       --kv-format nvfp4 \
       --strict-thinking auto \

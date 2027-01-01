@@ -65,6 +65,9 @@
     },
     "enabled": true
   },
+  "retry": {
+    "maxRetries": 10
+  },
   "cacheWarming": "streaming",
   "extensionChangelogVersions": {
     "{\"source\":\"git:github.com/nicobailon/pi-web-access@v0.48.0\",\"scope\":\"user\"}": "0.48.0",
@@ -74,5 +77,8 @@
   "quietStartup": "header",
   "transport": "auto",
   "sessionShareDestination": "auto",
-  "deviceId": "be53abf6-2d80-4bc8-a35e-8911775a2867"
+  "deviceId": "be53abf6-2d80-4bc8-a35e-8911775a2867",
+  "images": {
+    "blockImages": false
+  }
 }

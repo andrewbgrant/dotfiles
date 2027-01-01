@@ -660,19 +660,26 @@ function streamedTokens(message: AssistantMessage): number {
 
 /**
  * The working line as Claude Code draws it while a run goes on:
- * `✻ Galumphing… (2m 3s · ↓ 5.6k tokens · thinking)`, the word kept for the whole run.
+ * Keep the word and token count for the run, but time each model request and tool separately.
  */
 export default function (pi: ExtensionAPI) {
   let word = "";
   let startedAt = 0;
+  let retries = 0;
+  const active = new Map<string, number>();
   let finishedTokens = 0;
   let streaming: AssistantMessage | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   function showStatus(ctx: ExtensionContext): void {
     const tokens = finishedTokens + (streaming ? streamedTokens(streaming) : 0);
-    const thinking = streaming?.content.at(-1)?.type === "thinking";
-    const details = [formatElapsed(Date.now() - startedAt), ...(tokens ? [`↓ ${formatTokens(tokens)} tokens`] : []), ...(thinking ? ["thinking"] : [])];
+    const toolStartedAt = Array.from(active.values()).at(-1);
+    const part = streaming?.content.at(-1);
+    const phase = !part ? "waiting for model" : part.type === "thinking" ? "thinking" : part.type === "toolCall" ? "preparing tool" : "responding";
+    const details = [formatElapsed(Date.now() - (toolStartedAt ?? startedAt))];
+    // The transcript already shows the running tool.
+    if (toolStartedAt === undefined) details.push(retries ? `retry ${retries} · ${phase}` : phase);
+    if (tokens) details.push(`↓ ${formatTokens(tokens)} tokens`);
     ctx.ui.setWorkingMessage(`${ctx.ui.theme.fg("syntaxString", word)} ${ctx.ui.theme.fg("muted", `(${details.join(" · ")})`)}`);
   }
 
@@ -681,11 +688,31 @@ export default function (pi: ExtensionAPI) {
     if (timer) return;
     word = pickRandom().replace(/\.\.\.$/, "…");
     startedAt = Date.now();
+    retries = 0;
+    active.clear();
     finishedTokens = 0;
     streaming = undefined;
     ctx.ui.setWorkingIndicator({ frames: starFrames.map((frame) => ctx.ui.theme.fg("syntaxString", frame)), intervalMs: 120 });
     showStatus(ctx);
     timer = setInterval(() => showStatus(ctx), 1000);
+  });
+
+  pi.on("before_provider_request", (_event, ctx) => {
+    if (!timer) return;
+    startedAt = Date.now();
+    showStatus(ctx);
+  });
+
+  pi.on("tool_call", (event, ctx) => {
+    if (!timer) return;
+    active.set(event.toolCallId, Date.now());
+    showStatus(ctx);
+  });
+
+  pi.on("tool_execution_end", (event, ctx) => {
+    if (!active.delete(event.toolCallId)) return;
+    if (!active.size) startedAt = Date.now();
+    showStatus(ctx);
   });
 
   pi.on("message_update", async (event, ctx) => {
@@ -696,6 +723,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("message_end", async (event, ctx) => {
     if (event.message.role !== "assistant") return;
+    retries = event.message.stopReason === "error" ? retries + 1 : 0;
     finishedTokens += event.message.usage?.output || streamedTokens(event.message);
     streaming = undefined;
     showStatus(ctx);
